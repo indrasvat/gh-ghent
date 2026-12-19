@@ -19,8 +19,9 @@ type fakeResponse struct {
 // records every path it was asked for. Unknown paths are a 404, so a test
 // fails loudly when code calls an endpoint the test did not expect.
 type fakeREST struct {
-	routes map[string]fakeResponse
-	calls  []string
+	routes         map[string]fakeResponse
+	calls          []string
+	graphQLReplies []fakeResponse
 }
 
 func (f *fakeREST) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -30,6 +31,10 @@ func (f *fakeREST) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	f.calls = append(f.calls, key)
 	r, ok := f.routes[key]
+	if key == "graphql" && len(f.graphQLReplies) != 0 {
+		r, ok = f.graphQLReplies[0], true
+		f.graphQLReplies = f.graphQLReplies[1:]
+	}
 	if !ok {
 		r = fakeResponse{status: 404, body: `{"message":"Not Found"}`}
 	}

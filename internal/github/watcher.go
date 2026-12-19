@@ -239,7 +239,7 @@ func watchReviewsWithProbe(
 		slog.Debug("review activity detected during CI watch",
 			"baseline_hash", baselineHash[:12],
 			"current_hash", prevHash[:12])
-	} else if snap.ThreadCount > 0 {
+	} else if HasExistingReviewState(snap) {
 		reviewArmed = true
 		slog.Debug("existing review state detected at review-watch start",
 			"thread_count", snap.ThreadCount)

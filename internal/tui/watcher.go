@@ -60,6 +60,7 @@ type reviewTickMsg time.Time
 // The App listens for this to transition to ViewStatus.
 type watchDoneMsg struct {
 	settlement *domain.ReviewSettlement // nil if no review-await was active
+	headSHA    string
 }
 
 // ── Watch event log entry ────────────────────────────────────────
@@ -237,7 +238,7 @@ func (m watcherModel) handlePollResult(msg watchResultMsg) (watcherModel, tea.Cm
 					m.activityCount++
 					m.reviewArmed = true
 					m.addEvent(time.Now(), yellowStyle.Render("●"), "Review activity detected during CI", "")
-				} else if snap.ThreadCount > 0 {
+				} else if ghub.HasExistingReviewState(snap) {
 					m.reviewArmed = true
 					m.addEvent(time.Now(), yellowStyle.Render("●"), "Existing review state detected", "")
 				}
@@ -391,7 +392,7 @@ func (m watcherModel) handleReviewPollResult(msg reviewPollResultMsg) (watcherMo
 	sawActivity := false
 	if m.prevHash == "" {
 		m.prevHash = newHash
-		if msg.snapshot.ThreadCount > 0 {
+		if ghub.HasExistingReviewState(msg.snapshot) {
 			m.lastActivityAt = now
 			m.reviewArmed = true
 			m.addEvent(now, yellowStyle.Render("●"), "Existing review state detected", "")
@@ -487,7 +488,7 @@ func (m watcherModel) finishReviewWait(phase domain.ReviewWatchPhase, now time.T
 	}
 
 	if m.statusTransition {
-		return m, func() tea.Msg { return watchDoneMsg{settlement: settlement} }
+		return m, func() tea.Msg { return watchDoneMsg{settlement: settlement, headSHA: m.initialHeadSHA} }
 	}
 	return m, nil
 }

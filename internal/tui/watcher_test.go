@@ -39,6 +39,19 @@ func TestWatcherEmptyView(t *testing.T) {
 	}
 }
 
+func TestWatcherArmsOnCompletedCodeRabbit(t *testing.T) {
+	snap := &domain.ActivitySnapshot{
+		HeadSHA: "head", Reviewers: []domain.ReviewerState{{Bot: "coderabbit", HeadReviewed: "head", Status: "success"}},
+	}
+	m := watcherModel{awaitReview: true, baselineHash: ghub.Fingerprint(snap), reviewFetchFn: func() (*domain.ActivitySnapshot, error) {
+		return snap, nil
+	}}
+	m, _ = m.handlePollResult(watchResultMsg{checks: &domain.ChecksResult{HeadSHA: "head", OverallStatus: domain.StatusPass}})
+	if !m.reviewArmed || m.state != watchStateAwaitingReview {
+		t.Fatal("completed CodeRabbit state should arm quiet detection without fast-settling")
+	}
+}
+
 func TestWatcherInitialView(t *testing.T) {
 	m := newWatcherModel(10 * time.Second)
 	m.setSize(100, 30)

@@ -479,7 +479,8 @@ activity or completion signal is ever detected.
 
 In non-TTY JSON mode, stdout contains one compact result document unless `--quiet`
 suppresses a ready result. Review and CI progress stream to stderr as NDJSON with
-`"type":"progress"`. The final status includes `review_monitor`.
+`"type":"progress"`. A restart reports the new SHA as `restart_head_sha`. The final
+status includes `review_monitor`.
 
 ```json
 {

@@ -427,6 +427,18 @@ func CanFastSettleReview(snap *domain.ActivitySnapshot) bool {
 	return true
 }
 
+// HasExistingReviewState lets a quiet window start on a PR that
+// already has review evidence when the monitor begins.
+func HasExistingReviewState(snap *domain.ActivitySnapshot) bool {
+	if snap.ThreadCount > 0 {
+		return true
+	}
+	return slices.ContainsFunc(snap.Reviewers, func(reviewer domain.ReviewerState) bool {
+		// The probe only populates HeadReviewed for terminal CodeRabbit statuses.
+		return snap.HeadSHA != "" && reviewer.HeadReviewed == snap.HeadSHA && reviewer.Bot == "coderabbit"
+	})
+}
+
 func classifyPRReviewSignal(body, editorType, editorLogin string) domain.PRReviewSignal {
 	if !isCodexBotEditor(editorType, editorLogin) {
 		return domain.PRReviewSignalNone

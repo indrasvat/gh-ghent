@@ -106,6 +106,7 @@ func (c *Client) fetchPRReviews(ctx context.Context, owner, repo string, pr int,
 	var info domain.MergeInfo
 	var baseRefName string
 	retriedUnknown := false
+	restarted := false
 
 	for {
 		vars := map[string]interface{}{
@@ -130,6 +131,13 @@ func (c *Client) fetchPRReviews(ctx context.Context, owner, repo string, pr int,
 		}
 
 		pull := resp.Repository.PullRequest
+		if cursor != nil && pull.HeadRefOID != info.HeadSHA {
+			if restarted {
+				return nil, info, fmt.Errorf("pull request #%d head changed twice while fetching reviews", pr)
+			}
+			allNodes, cursor, restarted = nil, nil, true
+			continue
+		}
 		if cursor == nil {
 			info = domain.MergeInfo{
 				HeadSHA: pull.HeadRefOID, State: pull.State, IsDraft: pull.IsDraft,
@@ -212,24 +220,33 @@ func (c *Client) baseRequiresUpToDate(ctx context.Context, owner, repo, branch s
 
 func (c *Client) rulesRequireUpToDate(ctx context.Context, owner, repo, branch string) (bool, error) {
 	path := fmt.Sprintf("repos/%s/%s/rules/branches/%s", owner, repo, url.PathEscape(branch))
-	var rules []struct {
-		Type       string `json:"type"`
-		Parameters struct {
-			Strict bool       `json:"strict_required_status_checks_policy"`
-			Checks []struct{} `json:"required_status_checks"`
-		} `json:"parameters"`
-	}
-	if err := doWithRetry(func() error {
-		return c.rest.DoWithContext(ctx, "GET", path, nil, &rules)
-	}); err != nil {
-		return false, classifyError(err)
-	}
-	for _, rule := range rules {
-		if rule.Type == "required_status_checks" && rule.Parameters.Strict && len(rule.Parameters.Checks) > 0 {
-			return true, nil
+	const defaultPageSize = 30 // GitHub's Get rules for a branch endpoint.
+	for page := 1; ; page++ {
+		pagePath := path
+		if page > 1 {
+			pagePath = fmt.Sprintf("%s?page=%d", path, page)
+		}
+		var rules []struct {
+			Type       string `json:"type"`
+			Parameters struct {
+				Strict bool       `json:"strict_required_status_checks_policy"`
+				Checks []struct{} `json:"required_status_checks"`
+			} `json:"parameters"`
+		}
+		if err := doWithRetry(func() error {
+			return c.rest.DoWithContext(ctx, "GET", pagePath, nil, &rules)
+		}); err != nil {
+			return false, classifyError(err)
+		}
+		for _, rule := range rules {
+			if rule.Type == "required_status_checks" && rule.Parameters.Strict && len(rule.Parameters.Checks) > 0 {
+				return true, nil
+			}
+		}
+		if len(rules) < defaultPageSize {
+			return false, nil
 		}
 	}
-	return false, nil
 }
 
 // mapReviewsToDomain converts GraphQL review nodes to domain Review types.

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -32,6 +33,31 @@ func TestNewApp(t *testing.T) {
 	}
 	if app.Width() != 0 || app.Height() != 0 {
 		t.Error("expected zero dimensions before WindowSizeMsg")
+	}
+}
+
+func TestStatusInvalidatesSettlementWhenEitherRefreshedHeadChanges(t *testing.T) {
+	for _, msg := range []tea.Msg{
+		checksLoadedMsg{result: &domain.ChecksResult{HeadSHA: "new", OverallStatus: domain.StatusPass}},
+		reviewsLoadedMsg{mergeInfo: domain.MergeInfo{HeadSHA: "new", MergeState: "CLEAN"}},
+	} {
+		t.Run(fmt.Sprintf("%T", msg), func(t *testing.T) {
+			app := NewApp("o/r", 1, ViewWatch)
+			app.SetSolo(true)
+			app.watcher.initialHeadSHA = "old"
+			app.watcher.statusTransition = true
+			_, done := app.watcher.finishReviewWait(domain.ReviewPhaseSettled, time.Now())
+			next, _ := app.Update(done())
+			app = next.(App)
+			next, _ = app.Update(msg)
+			app = next.(App)
+			if app.status.reviewMonitor != nil || app.status.isMergeReady() {
+				t.Fatal("settlement for the old head survived the final refresh")
+			}
+			if got := app.status.renderContent(); !strings.Contains(got, "head changed") {
+				t.Fatal("dashboard did not explain why the old settlement was invalidated")
+			}
+		})
 	}
 }
 

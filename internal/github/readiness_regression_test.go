@@ -164,3 +164,32 @@ func TestBehindReadsStrictBranchPolicy(t *testing.T) {
 		})
 	}
 }
+
+func TestReviewPaginationRestartsOnHeadChange(t *testing.T) {
+	c, transport := newFakeClient(t, nil)
+	transport.graphQLReplies = []fakeResponse{
+		{200, `{"data":{"repository":{"pullRequest":{"headRefOid":"old","reviews":{"nodes":[{"id":"old-page"}],"pageInfo":{"hasNextPage":true,"endCursor":"old-cursor"}}}}}}`},
+		{200, `{"data":{"repository":{"pullRequest":{"headRefOid":"new","reviews":{"nodes":[{"id":"new-review","state":"CHANGES_REQUESTED","commit":{"oid":"new"}}]}}}}}`},
+		{200, `{"data":{"repository":{"pullRequest":{"headRefOid":"new","reviews":{"nodes":[{"id":"new-review","state":"CHANGES_REQUESTED","commit":{"oid":"new"}}]}}}}}`},
+	}
+	reviews, err := c.FetchReviews(context.Background(), "o", "r", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reviews) != 1 || reviews[0].ID != "new-review" || reviews[0].IsStale {
+		t.Fatalf("want one fresh review after discarding the mixed pages, got %+v", reviews)
+	}
+}
+
+func TestBranchRulesFindStrictRuleOnLaterPage(t *testing.T) {
+	const path = "repos/o/r/rules/branches/main"
+	const strictRule = `[{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":true,"required_status_checks":[{"context":"ci"}]}}]`
+	c, _ := newFakeClient(t, map[string]fakeResponse{
+		path:             {200, "[" + strings.Repeat(`{"type":"deletion"},`, 29) + `{"type":"deletion"}]`},
+		path + "?page=2": {200, strictRule},
+	})
+	strict, err := c.rulesRequireUpToDate(context.Background(), "o", "r", "main")
+	if err != nil || !strict {
+		t.Fatalf("strict = %v, error = %v, want strict rule from second page", strict, err)
+	}
+}

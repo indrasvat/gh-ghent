@@ -239,6 +239,9 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.status.hasErrors = true
 		} else {
 			a.SetChecks(typedMsg.result)
+			if typedMsg.result != nil {
+				a.status.checkReviewHead(typedMsg.result.HeadSHA)
+			}
 			contentHeight := max(a.height-2, 1)
 			a.checksList.setSize(a.width, contentHeight)
 		}
@@ -254,6 +257,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			a.SetReviews(typedMsg.reviews)
 			a.status.mergeInfo = typedMsg.mergeInfo
+			a.status.checkReviewHead(typedMsg.mergeInfo.HeadSHA)
 		}
 		a.status.recomputeMaxScroll()
 		return a, nil
@@ -305,6 +309,8 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.activeView = ViewStatus
 		a.status.loading = true
 		a.status.reviewMonitor = typedMsg.settlement
+		a.status.reviewHeadSHA = typedMsg.headSHA
+		a.status.reviewHeadChanged = false
 		a.status.recomputeMaxScroll()
 
 		// Fire async fetches for the final status data.

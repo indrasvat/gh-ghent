@@ -207,7 +207,15 @@ Exit codes: 0 = merge-ready, 1 = not merge-ready.`,
 							}
 							reviewHeadChanged = restart == maxRestarts
 							if !reviewHeadChanged {
-								fmt.Fprintln(cmd.ErrOrStderr(), "New push detected, restarting CI watch...")
+								if _, jsonOutput := f.(*formatter.JSONFormatter); jsonOutput {
+									if err := f.FormatWatchStatus(cmd.ErrOrStderr(), &domain.WatchStatus{
+										Timestamp: time.Now(), OverallStatus: domain.StatusPending, RestartHeadSHA: result.NewHeadSHA,
+									}); err != nil {
+										return fmt.Errorf("format watch restart: %w", err)
+									}
+								} else {
+									fmt.Fprintln(cmd.ErrOrStderr(), "New push detected, restarting CI watch...")
+								}
 							}
 							continue
 						}

@@ -360,16 +360,17 @@ type WatchEvent struct {
 
 // WatchStatus represents the aggregate status emitted on each poll cycle.
 type WatchStatus struct {
-	Timestamp     time.Time     `json:"timestamp"`
-	OverallStatus OverallStatus `json:"overall_status"`
-	Completed     int           `json:"completed"`
-	Total         int           `json:"total"`
-	PassCount     int           `json:"pass_count"`
-	FailCount     int           `json:"fail_count"`
-	PendingCount  int           `json:"pending_count"`
-	Events        []WatchEvent  `json:"events,omitempty"`
-	Final         bool          `json:"final"`
-	Fallback      string        `json:"fallback,omitempty"` // see ChecksResult.Fallback
+	Timestamp      time.Time     `json:"timestamp"`
+	OverallStatus  OverallStatus `json:"overall_status"`
+	Completed      int           `json:"completed"`
+	Total          int           `json:"total"`
+	PassCount      int           `json:"pass_count"`
+	FailCount      int           `json:"fail_count"`
+	PendingCount   int           `json:"pending_count"`
+	Events         []WatchEvent  `json:"events,omitempty"`
+	Final          bool          `json:"final"`
+	Fallback       string        `json:"fallback,omitempty"` // see ChecksResult.Fallback
+	RestartHeadSHA string        `json:"restart_head_sha,omitempty"`
 
 	// Review-await phase fields (populated only during --await-review).
 	ReviewPhase      ReviewWatchPhase `json:"review_phase,omitempty"`
