@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -15,17 +16,20 @@ import (
 // statusModel renders the dashboard overview with KPI cards, section
 // previews, and merge readiness badge.
 type statusModel struct {
-	comments      *domain.CommentsResult
-	checks        *domain.ChecksResult
-	reviews       []domain.Review
-	reviewMonitor *domain.ReviewMonitor
-	width         int
-	height        int
-	scrollOffset  int
-	maxScroll     int  // cached max scroll offset, updated on data/size change
-	loading       bool // true while async data is being fetched
-	hasErrors     bool // true if any core fetch failed — blocks merge readiness
-	solo          bool // skip approval requirement (single-maintainer repos)
+	comments          *domain.CommentsResult
+	checks            *domain.ChecksResult
+	reviews           []domain.Review
+	mergeInfo         domain.MergeInfo
+	reviewMonitor     *domain.ReviewMonitor
+	reviewHeadSHA     string
+	reviewHeadChanged bool
+	width             int
+	height            int
+	scrollOffset      int
+	maxScroll         int  // cached max scroll offset, updated on data/size change
+	loading           bool // true while async data is being fetched
+	hasErrors         bool // true if any core fetch failed — blocks merge readiness
+	solo              bool // skip approval requirement (single-maintainer repos)
 }
 
 func (m *statusModel) setSize(width, height int) {
@@ -72,6 +76,12 @@ func (m statusModel) renderContent() string {
 
 	var sections []string
 	sections = append(sections, m.renderKPICards())
+	if blockers := m.mergeBlockers(); len(blockers) > 0 {
+		sections = append(sections, "", m.renderSectionHeader(redStyle.Render("●"), "Merge blockers", m.mergeInfo.MergeState))
+		for _, blocker := range blockers {
+			sections = append(sections, "  "+strings.ReplaceAll(blocker, "_", " "))
+		}
+	}
 	if m.reviewMonitor != nil {
 		sections = append(sections, "")
 		sections = append(sections, m.renderReviewMonitorSection())
@@ -85,37 +95,23 @@ func (m statusModel) renderContent() string {
 	return strings.Join(sections, "\n")
 }
 
-// isMergeReady mirrors the CLI's IsMergeReady logic.
+func (m *statusModel) checkReviewHead(headSHA string) {
+	if m.reviewHeadSHA != "" && headSHA != "" && m.reviewHeadSHA != headSHA {
+		m.reviewMonitor = nil
+		m.reviewHeadChanged = true
+	}
+}
+
+func (m statusModel) mergeBlockers() []string {
+	blockers := domain.MergeBlockers(m.comments, m.checks, m.reviews, m.mergeInfo, m.reviewMonitor, m.solo)
+	if m.reviewHeadChanged && !slices.Contains(blockers, "head_changed") {
+		blockers = append(blockers, "head_changed")
+	}
+	return blockers
+}
+
 func (m statusModel) isMergeReady() bool {
-	if m.hasErrors {
-		return false
-	}
-	if m.comments != nil && m.comments.UnresolvedCount > 0 {
-		return false
-	}
-	if m.checks != nil && (m.checks.OverallStatus != domain.StatusPass || m.checks.Fallback != "") {
-		// Fallback checks can't see other apps' check runs (see cli.IsMergeReady).
-		return false
-	}
-	if m.reviews != nil {
-		for _, r := range m.reviews {
-			if r.State == domain.ReviewChangesRequested {
-				return false
-			}
-		}
-		if !m.solo {
-			hasApproval := false
-			for _, r := range m.reviews {
-				if r.State == domain.ReviewApproved {
-					hasApproval = true
-				}
-			}
-			if !hasApproval {
-				return false
-			}
-		}
-	}
-	return true
+	return !m.loading && !m.hasErrors && len(m.mergeBlockers()) == 0
 }
 
 // View renders the status dashboard.
@@ -129,28 +125,7 @@ func (m statusModel) View() string {
 		return m.renderLoadingView()
 	}
 
-	var sections []string
-
-	// ── KPI cards row ────────────────────────────────────
-	sections = append(sections, m.renderKPICards())
-	if m.reviewMonitor != nil {
-		sections = append(sections, "")
-		sections = append(sections, m.renderReviewMonitorSection())
-	}
-	sections = append(sections, "")
-
-	// ── Review Threads section ───────────────────────────
-	sections = append(sections, m.renderThreadsSection())
-	sections = append(sections, "")
-
-	// ── CI Checks section ────────────────────────────────
-	sections = append(sections, m.renderChecksSection())
-	sections = append(sections, "")
-
-	// ── Approvals section ────────────────────────────────
-	sections = append(sections, m.renderApprovalsSection())
-
-	content := strings.Join(sections, "\n")
+	content := m.renderContent()
 	allLines := strings.Split(content, "\n")
 	totalLines := len(allLines)
 

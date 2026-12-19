@@ -48,15 +48,16 @@ It waits for CI, performs bounded review monitoring, and returns everything in o
 - threads with `is_bot`
 - checks with log excerpts
 - reviews
-- `review_monitor`
-- `is_merge_ready`
+- `review_monitor` with per-bot `reviewers`
+- `is_merge_ready`, GitHub’s `merge_state`, and named `blockers`
 
 **Drop `--solo`** for org repos with required review policies.
 **Always include `--await-review`** when review comments may still arrive.
-`--await-review` understands Codex-owned PR body review signals when Codex is enabled on the
-repo: eyes means the reviewer is still active, thumbs up can end the wait early, and the final
-status fetch still checks all threads, reviews, stale blockers, and CI. Without Codex, it keeps
-the conservative thread/review polling behavior.
+`--await-review` requires a Codex state comment to report completion for the current head
+when that comment exists. Without it, the monitor uses Codex’s PR body and reaction signals
+alongside thread and review activity. A pending CodeRabbit commit status also keeps the
+monitor waiting. Read the final JSON document on stdout and progress events on stderr.
+A review timeout adds `review_pending` to `blockers`.
 **Do not switch to bare `--watch`** after the first cycle if review comments still matter — `--watch` is CI-only and can miss follow-up bot comments.
 **Drop `--logs`** only on narrow re-checks where CI failure detail is definitely not needed.
 
@@ -119,6 +120,8 @@ call CI green on that alone; ask for a token with Checks access or check the PR 
 ```json
 {
   "is_merge_ready": false,
+  "merge_state": "BLOCKED",
+  "blockers": ["unresolved_threads", "changes_requested"],
   "comments": {
     "threads": [{"id": "PRRT_...", "path": "foo.go", "line": 42,
                   "comments": [{"author": "coderabbitai", "is_bot": true, "body": "..."}]}],
@@ -136,7 +139,8 @@ call CI green on that alone; ask for a token with Checks access or check the PR 
     "phase": "settled",
     "confidence": "high",
     "activity_count": 3,
-    "wait_seconds": 154
+    "wait_seconds": 154,
+    "reviewers": [{"bot": "codex", "head_reviewed": "abc123", "status": "completed"}]
   }
 }
 ```

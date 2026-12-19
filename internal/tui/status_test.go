@@ -23,6 +23,19 @@ func TestStatusEmptyView(t *testing.T) {
 	}
 }
 
+func TestStatusShowsMergeStateAndBlockers(t *testing.T) {
+	m := statusModel{
+		checks:    &domain.ChecksResult{OverallStatus: domain.StatusPass},
+		mergeInfo: domain.MergeInfo{MergeState: "DIRTY", ReviewDecision: "APPROVED"},
+	}
+	m.setSize(100, 40)
+	for _, view := range []string{m.renderContent(), m.View()} {
+		if !strings.Contains(view, "DIRTY") || !strings.Contains(view, "conflicts") {
+			t.Fatal("dashboard did not show the merge state and conflicts")
+		}
+	}
+}
+
 func TestStatusKPICards(t *testing.T) {
 	m := statusModel{
 		comments: &domain.CommentsResult{UnresolvedCount: 3, ResolvedCount: 1},

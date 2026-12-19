@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -38,11 +39,14 @@ sections in a single structured response.
 
 Use --logs to include failing job log excerpts in output.
 Use --watch to poll until all checks complete, then output full status.
-Use --await-review to additionally wait for review activity to settle after CI.
+Use --await-review to wait for review activity on the current head after CI.
+JSON await output is one line on stdout, with typed progress on stderr.
 Use --quiet for silent exit on merge-ready (exit 0), full output on not-ready (exit 1).
 
-Merge-ready when: no unresolved threads + all checks pass + approved.
-With --solo, the approval requirement is skipped (for single-maintainer repos).
+JSON includes GitHub's merge_state and the reasons in blockers.
+Readiness uses unresolved threads, checks and commit statuses, each reviewer's
+latest decision, and GitHub merge requirements. With --solo, ghent skips its own
+approval requirement. Review monitoring reports review_monitor.reviewers.
 
 Exit codes: 0 = merge-ready, 1 = not merge-ready.`,
 		Example: `  # Interactive dashboard
@@ -83,6 +87,8 @@ Exit codes: 0 = merge-ready, 1 = not merge-ready.`,
 			}
 
 			var reviewMonitor *domain.ReviewMonitor
+			var reviewHeadSHA string
+			var reviewHeadChanged bool
 
 			// Watch mode: poll until CI terminal status, then output full status.
 			if watch {
@@ -92,6 +98,9 @@ Exit codes: 0 = merge-ready, 1 = not merge-ready.`,
 					sinceFilter := Flags.Since
 					botsOnlyFilter := botsOnly
 					fetchFn := func() (*domain.ChecksResult, error) {
+						if awaitReview {
+							return client.FetchChecksBeforeReview(ctx, owner, repo, Flags.PR)
+						}
 						return client.FetchChecks(ctx, owner, repo, Flags.PR)
 					}
 					opts := []tuiOption{
@@ -114,8 +123,8 @@ Exit codes: 0 = merge-ready, 1 = not merge-ready.`,
 								}
 								return result, err
 							},
-							func() ([]domain.Review, error) {
-								return client.FetchReviews(ctx, owner, repo, Flags.PR)
+							func() ([]domain.Review, domain.MergeInfo, error) {
+								return client.FetchPRReviews(ctx, owner, repo, Flags.PR)
 							},
 						),
 					}
@@ -155,10 +164,11 @@ Exit codes: 0 = merge-ready, 1 = not merge-ready.`,
 				const maxRestarts = 3
 				for restart := 0; restart <= maxRestarts; restart++ {
 					overallStatus, watchErr := client.WatchChecks(
-						ctx, os.Stderr, f,
+						ctx, cmd.ErrOrStderr(), f,
 						owner, repo, Flags.PR,
 						ghub.DefaultPollInterval, nil,
 						true, // waitAll: wait for every check to complete
+						awaitReview,
 					)
 					if watchErr != nil {
 						return fmt.Errorf("watch checks: %w", watchErr)
@@ -180,7 +190,7 @@ Exit codes: 0 = merge-ready, 1 = not merge-ready.`,
 						cfg := ghub.DefaultReviewWatchConfig()
 						cfg.HardTimeout = reviewTimeout
 						result, reviewErr := client.WatchReviews(
-							ctx, os.Stderr, f,
+							ctx, cmd.ErrOrStderr(), f,
 							owner, repo, Flags.PR,
 							currentChecks.HeadSHA, baselineHash,
 							cfg, nil,
@@ -195,10 +205,23 @@ Exit codes: 0 = merge-ready, 1 = not merge-ready.`,
 							if probeErr == nil {
 								baselineHash = ghub.Fingerprint(freshSnap)
 							}
-							fmt.Fprintf(os.Stderr, "New push detected, restarting CI watch...\n")
+							reviewHeadChanged = restart == maxRestarts
+							if !reviewHeadChanged {
+								if _, jsonOutput := f.(*formatter.JSONFormatter); jsonOutput {
+									if err := f.FormatWatchStatus(cmd.ErrOrStderr(), &domain.WatchStatus{
+										Timestamp: time.Now(), OverallStatus: domain.StatusPending, RestartHeadSHA: result.NewHeadSHA,
+									}); err != nil {
+										return fmt.Errorf("format watch restart: %w", err)
+									}
+								} else {
+									fmt.Fprintln(cmd.ErrOrStderr(), "New push detected, restarting CI watch...")
+								}
+							}
 							continue
 						}
 						reviewMonitor = &result.Settlement
+						reviewHeadSHA = currentChecks.HeadSHA
+						reviewHeadChanged = false
 					}
 					break
 				}
@@ -229,8 +252,8 @@ Exit codes: 0 = merge-ready, 1 = not merge-ready.`,
 							}
 							return result, err
 						},
-						func() ([]domain.Review, error) {
-							return client.FetchReviews(ctx, owner, repo, Flags.PR)
+						func() ([]domain.Review, domain.MergeInfo, error) {
+							return client.FetchPRReviews(ctx, owner, repo, Flags.PR)
 						},
 					),
 				)
@@ -243,6 +266,7 @@ Exit codes: 0 = merge-ready, 1 = not merge-ready.`,
 			var threads *domain.CommentsResult
 			var checks *domain.ChecksResult
 			var reviews []domain.Review
+			var mergeInfo domain.MergeInfo
 			var reviewFetchFailed bool
 
 			g.Go(func() error {
@@ -265,7 +289,7 @@ Exit codes: 0 = merge-ready, 1 = not merge-ready.`,
 
 			g.Go(func() error {
 				var fetchErr error
-				reviews, fetchErr = client.FetchReviews(ctx, owner, repo, Flags.PR)
+				reviews, mergeInfo, fetchErr = client.FetchPRReviews(ctx, owner, repo, Flags.PR)
 				if fetchErr != nil {
 					// Tolerate review fetch failure — degrade gracefully, but
 					// mark as failed so merge-readiness defaults to not-ready.
@@ -279,9 +303,25 @@ Exit codes: 0 = merge-ready, 1 = not merge-ready.`,
 				return err
 			}
 
-			// Apply --since filter (no-op if not set).
+			if reviewMonitor != nil && (reviewHeadSHA != checks.HeadSHA ||
+				(mergeInfo.HeadSHA != "" && reviewHeadSHA != mergeInfo.HeadSHA)) {
+				reviewMonitor = nil
+				reviewHeadChanged = true
+			}
+			blockers := domain.MergeBlockers(threads, checks, reviews, mergeInfo, reviewMonitor, Flags.Solo)
+			if reviewFetchFailed {
+				blockers = append(blockers, "reviews_unavailable")
+			}
+			if reviewHeadChanged && !slices.Contains(blockers, "head_changed") {
+				blockers = append(blockers, "head_changed")
+			}
+			mergeReady := len(blockers) == 0
+			staleReviews := staleBlockingReviews(reviews)
+
+			// Apply display filters after computing the verdict on the full PR.
 			FilterThreadsBySince(threads, Flags.Since)
 			FilterChecksBySince(checks, Flags.Since)
+			FilterThreadsByBot(threads, botsOnly, false)
 
 			// Fetch logs for failing checks when --logs is set (or implied by --watch).
 			// Use cmdCtx (not ctx) because errgroup's derived context is cancelled
@@ -290,7 +330,7 @@ Exit codes: 0 = merge-ready, 1 = not merge-ready.`,
 			if withLogs || watch {
 				for i := range checks.Checks {
 					ch := &checks.Checks[i]
-					if !domain.IsFailConclusion(ch.Conclusion) {
+					if ch.IsCommitStatus || !domain.IsFailConclusion(ch.Conclusion) {
 						continue
 					}
 					logText, logErr := client.FetchJobLog(cmdCtx, owner, repo, ch.ID)
@@ -300,14 +340,6 @@ Exit codes: 0 = merge-ready, 1 = not merge-ready.`,
 					ch.LogExcerpt = ghub.ExtractErrorLines(logText)
 				}
 			}
-
-			// Merge readiness MUST be computed BEFORE --bots-only filter,
-			// otherwise filtering out human threads hides unresolved counts.
-			mergeReady := !reviewFetchFailed && IsMergeReady(threads, checks, reviews, Flags.Solo)
-			staleReviews := staleBlockingReviews(reviews)
-
-			// Apply --bots-only filter to threads section (display only).
-			FilterThreadsByBot(threads, botsOnly, false)
 
 			// --quiet: silent exit on merge-ready, full output on not-ready.
 			if quiet && mergeReady {
@@ -323,6 +355,8 @@ Exit codes: 0 = merge-ready, 1 = not merge-ready.`,
 				Reviews:       reviews,
 				StaleReviews:  staleReviews,
 				IsMergeReady:  mergeReady,
+				MergeState:    mergeInfo.MergeState,
+				Blockers:      blockers,
 				PRAge:         computePRAge(threads, reviews, now),
 				LastUpdate:    computeLastUpdate(threads, reviews, now),
 				ReviewCycles:  computeReviewCycles(reviews),
@@ -334,13 +368,16 @@ Exit codes: 0 = merge-ready, 1 = not merge-ready.`,
 			if err != nil {
 				return err
 			}
+			if jsonFormat, ok := f.(*formatter.JSONFormatter); ok && awaitReview {
+				jsonFormat.SingleLineStatus = true
+			}
 
 			if compact {
-				if err := f.FormatCompactStatus(os.Stdout, result); err != nil {
+				if err := f.FormatCompactStatus(cmd.OutOrStdout(), result); err != nil {
 					return fmt.Errorf("format output: %w", err)
 				}
 			} else {
-				if err := f.FormatStatus(os.Stdout, result); err != nil {
+				if err := f.FormatStatus(cmd.OutOrStdout(), result); err != nil {
 					return fmt.Errorf("format output: %w", err)
 				}
 			}
@@ -363,56 +400,6 @@ Exit codes: 0 = merge-ready, 1 = not merge-ready.`,
 	cmd.Flags().BoolVar(&botsOnly, "bots-only", false, "show only bot-originated threads in comments section")
 
 	return cmd
-}
-
-// IsMergeReady determines if a PR is ready to merge based on threads, checks, and reviews.
-//
-// Conditions:
-//  1. No unresolved threads
-//  2. All checks pass
-//  3. At least 1 approval and no CHANGES_REQUESTED reviews
-//
-// If reviews is nil (fetch failed), the approval requirement is skipped.
-// If solo is true, the approval requirement is skipped but CHANGES_REQUESTED still blocks.
-func IsMergeReady(threads *domain.CommentsResult, checks *domain.ChecksResult, reviews []domain.Review, solo bool) bool {
-	// Condition 1: No unresolved threads.
-	if threads != nil && threads.UnresolvedCount > 0 {
-		return false
-	}
-
-	// Condition 2: All checks pass.
-	if checks != nil && checks.OverallStatus != domain.StatusPass {
-		return false
-	}
-	// Checks rebuilt from Actions jobs and statuses can't see other apps'
-	// check runs, so a visible "pass" doesn't prove CI is green.
-	if checks != nil && checks.Fallback != "" {
-		return false
-	}
-
-	// Condition 3: At least 1 approval and no changes_requested.
-	// If reviews fetch failed (nil), don't block on approvals.
-	// If solo mode, skip approval requirement but still block on changes_requested.
-	if reviews != nil {
-		for _, r := range reviews {
-			if r.State == domain.ReviewChangesRequested {
-				return false
-			}
-		}
-		if !solo {
-			hasApproval := false
-			for _, r := range reviews {
-				if r.State == domain.ReviewApproved {
-					hasApproval = true
-				}
-			}
-			if !hasApproval {
-				return false
-			}
-		}
-	}
-
-	return true
 }
 
 // computePRAge derives PR age from the earliest timestamp in threads/reviews.

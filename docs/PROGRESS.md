@@ -7,11 +7,11 @@
 
 | Field | Value |
 |-------|-------|
-| **Current Phase** | Phase 16: Cloud sessions |
-| **Current Task** | Task 039 DONE: cloud sessions (issue #23). |
+| **Current Phase** | Phase 17: Merge readiness |
+| **Current Task** | [Task 040](tasks/040-trustworthy-readiness.md) IN PROGRESS (issue #26). |
 | **Blocker** | None |
-| **Last Action** | Bearer auth opt-in, distinct no-token/401/403 errors, `--pr` branch lookup (defaults to current branch), checks fallback to Actions jobs + commit statuses on 403, release `checksums.txt`. Verified in a vault-proxy container sim and a real least-privilege Actions token. |
-| **Last Updated** | 2026-11-12 |
+| **Last Action** | Added GitHub merge-state blockers, current-head review monitoring, and single-document JSON await output. |
+| **Last Updated** | 2026-12-18 |
 
 ## How to Resume
 

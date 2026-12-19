@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/indrasvat/gh-ghent/internal/domain"
@@ -17,14 +19,15 @@ type checkRunsResponse struct {
 }
 
 type checkRunNode struct {
-	ID          int64   `json:"id"`
-	Name        string  `json:"name"`
-	Status      string  `json:"status"`
-	Conclusion  *string `json:"conclusion"` // null when not completed
-	StartedAt   string  `json:"started_at"`
-	CompletedAt *string `json:"completed_at"` // null when not completed
-	HTMLURL     string  `json:"html_url"`
-	Output      struct {
+	ID             int64   `json:"id"`
+	Name           string  `json:"name"`
+	Status         string  `json:"status"`
+	Conclusion     *string `json:"conclusion"` // null when not completed
+	StartedAt      string  `json:"started_at"`
+	CompletedAt    *string `json:"completed_at"` // null when not completed
+	HTMLURL        string  `json:"html_url"`
+	isCommitStatus bool
+	Output         struct {
 		AnnotationsCount int `json:"annotations_count"`
 	} `json:"output"`
 }
@@ -88,6 +91,15 @@ func (c *Client) fetchAnnotations(ctx context.Context, owner, repo string, check
 // FetchChecks retrieves all check runs for a PR, fetches annotations for
 // failed checks, and aggregates the overall status.
 func (c *Client) FetchChecks(ctx context.Context, owner, repo string, pr int) (*domain.ChecksResult, error) {
+	return c.fetchChecks(ctx, owner, repo, pr, false)
+}
+
+// FetchChecksBeforeReview leaves pending CodeRabbit statuses to the review monitor.
+func (c *Client) FetchChecksBeforeReview(ctx context.Context, owner, repo string, pr int) (*domain.ChecksResult, error) {
+	return c.fetchChecks(ctx, owner, repo, pr, true)
+}
+
+func (c *Client) fetchChecks(ctx context.Context, owner, repo string, pr int, beforeReview bool) (*domain.ChecksResult, error) {
 	ctx, cancel := withTimeout(ctx)
 	defer cancel()
 
@@ -106,14 +118,34 @@ func (c *Client) FetchChecks(ctx context.Context, owner, repo string, pr int) (*
 		// Fine-grained tokens have no Checks permission to grant, so on private
 		// repos check runs are unreadable. Actions jobs and commit statuses are.
 		slog.Debug("check runs denied, falling back to Actions jobs and commit statuses", "reason", denied.Message)
-		return c.fetchChecksFallback(ctx, owner, repo, pr, sha, denied)
+		return c.fetchChecksFallback(ctx, owner, repo, pr, sha, denied, beforeReview)
 	}
 	if err != nil {
 		return nil, err
 	}
 	slog.Debug("fetched check runs", "count", len(runs), "duration", time.Since(start))
 
-	return mapChecksToDomain(ctx, c, owner, repo, pr, sha, runs)
+	statuses, err := c.fetchCommitStatuses(ctx, owner, repo, sha)
+	if err != nil && !errors.As(err, &denied) {
+		return nil, fmt.Errorf("fetch commit statuses: %w", err)
+	}
+	result, mapErr := mapChecksToDomain(ctx, c, owner, repo, pr, sha, append(runs, statusesForCheckWatch(statuses, beforeReview)...))
+	if mapErr != nil {
+		return nil, mapErr
+	}
+	if err != nil {
+		result.Fallback = fmt.Sprintf("commit statuses are not readable with this token (403: %s); only check runs are included", denied.Message)
+	}
+	return result, nil
+}
+
+func statusesForCheckWatch(statuses []checkRunNode, beforeReview bool) []checkRunNode {
+	if !beforeReview {
+		return statuses
+	}
+	return slices.DeleteFunc(statuses, func(status checkRunNode) bool {
+		return strings.EqualFold(status.Name, "CodeRabbit") && status.Status == "in_progress"
+	})
 }
 
 // mapChecksToDomain converts REST check run nodes to a domain ChecksResult,
@@ -125,10 +157,11 @@ func mapChecksToDomain(ctx context.Context, c *Client, owner, repo string, pr in
 
 	for _, run := range runs {
 		check := domain.CheckRun{
-			ID:      run.ID,
-			Name:    run.Name,
-			Status:  run.Status,
-			HTMLURL: run.HTMLURL,
+			ID:             run.ID,
+			Name:           run.Name,
+			Status:         run.Status,
+			HTMLURL:        run.HTMLURL,
+			IsCommitStatus: run.isCommitStatus,
 		}
 
 		if run.Conclusion != nil {

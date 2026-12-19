@@ -87,8 +87,9 @@ type checksLoadedMsg struct {
 
 // reviewsLoadedMsg is sent when the reviews fetch completes.
 type reviewsLoadedMsg struct {
-	reviews []domain.Review
-	err     error
+	reviews   []domain.Review
+	mergeInfo domain.MergeInfo
+	err       error
 }
 
 // FetchCommentsFunc fetches review threads for a PR.
@@ -98,7 +99,7 @@ type FetchCommentsFunc func() (*domain.CommentsResult, error)
 type FetchChecksFunc func() (*domain.ChecksResult, error)
 
 // FetchReviewsFunc fetches reviews for a PR.
-type FetchReviewsFunc func() ([]domain.Review, error)
+type FetchReviewsFunc func() ([]domain.Review, domain.MergeInfo, error)
 
 // App is the root Bubble Tea model for the ghent TUI.
 type App struct {
@@ -180,8 +181,8 @@ func (a App) Init() tea.Cmd {
 	if a.fetchReviewsFn != nil {
 		fn := a.fetchReviewsFn
 		cmds = append(cmds, func() tea.Msg {
-			reviews, err := fn()
-			return reviewsLoadedMsg{reviews: reviews, err: err}
+			reviews, mergeInfo, err := fn()
+			return reviewsLoadedMsg{reviews: reviews, mergeInfo: mergeInfo, err: err}
 		})
 	}
 	if len(cmds) > 0 {
@@ -238,6 +239,9 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.status.hasErrors = true
 		} else {
 			a.SetChecks(typedMsg.result)
+			if typedMsg.result != nil {
+				a.status.checkReviewHead(typedMsg.result.HeadSHA)
+			}
 			contentHeight := max(a.height-2, 1)
 			a.checksList.setSize(a.width, contentHeight)
 		}
@@ -252,6 +256,8 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.status.hasErrors = true
 		} else {
 			a.SetReviews(typedMsg.reviews)
+			a.status.mergeInfo = typedMsg.mergeInfo
+			a.status.checkReviewHead(typedMsg.mergeInfo.HeadSHA)
 		}
 		a.status.recomputeMaxScroll()
 		return a, nil
@@ -303,6 +309,8 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.activeView = ViewStatus
 		a.status.loading = true
 		a.status.reviewMonitor = typedMsg.settlement
+		a.status.reviewHeadSHA = typedMsg.headSHA
+		a.status.reviewHeadChanged = false
 		a.status.recomputeMaxScroll()
 
 		// Fire async fetches for the final status data.
@@ -327,8 +335,8 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			fn := a.fetchReviewsFn
 			a.reviewsLoading = true
 			cmds = append(cmds, func() tea.Msg {
-				reviews, err := fn()
-				return reviewsLoadedMsg{reviews: reviews, err: err}
+				reviews, mergeInfo, err := fn()
+				return reviewsLoadedMsg{reviews: reviews, mergeInfo: mergeInfo, err: err}
 			})
 		}
 		a.status.loading = a.isLoading()

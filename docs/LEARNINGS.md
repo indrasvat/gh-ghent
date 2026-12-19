@@ -15,6 +15,8 @@
 
 ## GitHub API / go-gh
 
+- **2026-12-18 (task 040):** Commit statuses and check runs are separate API resources. A bot can publish review progress as a commit status even when every Actions check has passed.
+
 - **2026-02-23 (task 006):** go-gh REST `DoWithContext` expects JSON responses — use `RequestWithContext` for plain-text endpoints like job logs (`/actions/jobs/{id}/logs`)
 - **2026-02-23 (task 006):** Not all check run IDs map to GitHub Actions job IDs — external CI checks (e.g., third-party integrations) return 404 on the logs endpoint. Graceful degradation (skip failed log fetch) is essential.
 - **2026-02-22 (task 007):** `FetchThreads` only returns unresolved threads — any feature needing resolved threads must use `FetchResolvedThreads` (e.g., `--all --unresolve`)

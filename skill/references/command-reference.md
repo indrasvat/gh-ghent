@@ -426,13 +426,14 @@ Combined PR status dashboard with merge-readiness assessment.
 
 ### Merge Readiness Logic
 
-`is_merge_ready = true` when ALL three conditions are met:
-1. No unresolved threads (`unresolved_count == 0`)
-2. All checks pass (`overall_status == "pass"`)
-3. At least one APPROVED review with no CHANGES_REQUESTED
-
-With `--solo` (or `GH_GHENT_SOLO=1`), condition 3 is relaxed: no approval is required,
-but `CHANGES_REQUESTED` still blocks. Useful for personal repos with no collaborators.
+`is_merge_ready = true` when `blockers` is empty. The verdict considers GitHub’s
+`merge_state`, unresolved threads, check runs and commit statuses, and the latest
+submitted decision from each reviewer. An approval supersedes a previous change
+request. `BEHIND` blocks when the base requires up-to-date branches, and `UNKNOWN`
+is retried once. `--solo` (or `GH_GHENT_SOLO=1`) skips ghent’s own approval
+requirement. GitHub’s required approvals and active change requests still apply.
+When ghent cannot read branch policy for a `BEHIND` PR, it reports
+`base_policy_unknown` and preserves the reviews.
 
 ### Watch Mode (--watch)
 
@@ -457,12 +458,11 @@ wasted timeout waiting for activity that already happened.
 after at least one activity change has been detected — prevents premature settlement while a
 bot is still working.
 
-**PR review signals:** The activity probe also reads PR body status markers, the PR body editor,
-and PR reactions. Only Codex-owned markers are actionable: Codex `eyes` markers keep
-review-await active, and Codex `thumbs up` completion markers can settle the review wait early
-when there are no unresolved threads and GitHub does not report `CHANGES_REQUESTED`. Repos
-without Codex keep the conservative thread/review polling behavior. The command still performs
-the normal final status fetch before reporting merge readiness.
+**PR review signals.** A Codex `codex-review-state:v1` top-level comment takes precedence
+over PR body markers and reactions. The monitor requires `completed` for the current head.
+It uses PR body and reaction signals when the comment is absent. A pending CodeRabbit
+commit status holds the review phase open. The command fetches the final PR status before
+reporting merge readiness.
 
 **Tail confirmation:** After the first quiet period, ghent performs bounded sparse confirmation
 probes before treating the review window as stable. If new activity appears during those probes,
@@ -477,8 +477,10 @@ activity or completion signal is ever detected.
 **Head SHA change:** If a new push is detected during review wait, restarts CI watch automatically
 (max 3 restarts).
 
-In non-TTY mode, review watch status streams to stderr alongside CI watch status.
-The final status output includes a canonical `review_monitor` field:
+In non-TTY JSON mode, stdout contains one compact result document unless `--quiet`
+suppresses a ready result. Review and CI progress stream to stderr as NDJSON with
+`"type":"progress"`. A restart reports the new SHA as `restart_head_sha`. The final
+status includes `review_monitor`.
 
 ```json
 {
@@ -487,18 +489,21 @@ The final status output includes a canonical `review_monitor` field:
     "confidence": "high",
     "activity_count": 3,
     "wait_seconds": 154,
-    "tail_probes": 2
+    "tail_probes": 2,
+    "reviewers": [{"bot": "codex", "head_reviewed": "abc123", "status": "completed"}]
   }
 }
 ```
 
 `review_settled` is still emitted today as a compatibility alias for older consumers.
+An entry in `reviewers` reports the bot’s status and the commit SHA it reported.
+The SHA can be empty when a reviewer has yet to report a commit.
 
 Interpretation:
 
 - `"settled"` + `"high"` → review activity stabilized through bounded confirmation probes
 - `"settled"` + `"medium"` → quiet observed, but confirmation was weaker
-- `"timeout"` + `"low"` → provisional result; additional bot comments may still arrive
+- `"timeout"` + `"low"` → provisional result with a `review_pending` blocker
 
 **Agent rule:** When review comments may still matter, always re-run `status --await-review`
 after each fix push. Do **not** switch to bare `--watch` for follow-up review cycles.

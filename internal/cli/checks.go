@@ -74,6 +74,7 @@ Exit codes: 0 = all pass, 1 = failure, 3 = pending.`,
 					owner, repo, Flags.PR,
 					ghub.DefaultPollInterval, nil,
 					false, // fail-fast: exit on first failure
+					false, // include all pending checks
 				)
 				if watchErr != nil {
 					return fmt.Errorf("watch checks: %w", watchErr)
@@ -100,7 +101,7 @@ Exit codes: 0 = all pass, 1 = failure, 3 = pending.`,
 				// Pre-fetch logs for failed checks for the TUI log viewer.
 				for i := range result.Checks {
 					ch := &result.Checks[i]
-					if !domain.IsFailConclusion(ch.Conclusion) {
+					if ch.IsCommitStatus || !domain.IsFailConclusion(ch.Conclusion) {
 						continue
 					}
 					logText, logErr := client.FetchJobLog(ctx, owner, repo, ch.ID)
@@ -123,7 +124,7 @@ Exit codes: 0 = all pass, 1 = failure, 3 = pending.`,
 			if withLogs {
 				for i := range result.Checks {
 					ch := &result.Checks[i]
-					if !domain.IsFailConclusion(ch.Conclusion) {
+					if ch.IsCommitStatus || !domain.IsFailConclusion(ch.Conclusion) {
 						continue
 					}
 					logText, logErr := client.FetchJobLog(ctx, owner, repo, ch.ID)

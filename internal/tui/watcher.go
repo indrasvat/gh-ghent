@@ -60,6 +60,7 @@ type reviewTickMsg time.Time
 // The App listens for this to transition to ViewStatus.
 type watchDoneMsg struct {
 	settlement *domain.ReviewSettlement // nil if no review-await was active
+	headSHA    string
 }
 
 // ── Watch event log entry ────────────────────────────────────────
@@ -111,6 +112,7 @@ type watcherModel struct {
 	baselineHash         string // fingerprint from before CI started
 	activityCount        int
 	reviewArmed          bool
+	reviewers            []domain.ReviewerState
 	initialHeadSHA       string
 	reviewTailIntervals  []time.Duration
 	reviewTailIndex      int
@@ -225,16 +227,18 @@ func (m watcherModel) handlePollResult(msg watchResultMsg) (watcherModel, tea.Cm
 			m.reviewTailRearmed = false
 			m.reviewLateExtensions = 0
 			m.reviewArmed = false
+			m.reviewers = nil
 
 			// Take initial probe and compare against baseline from before CI.
 			// If different, review activity happened during CI — arm debounce.
-			if snap, err := m.reviewFetchFn(); err == nil {
+			if snap, err := m.reviewFetchFn(); err == nil && snap.HeadSHA == m.initialHeadSHA {
+				m.reviewers = snap.Reviewers
 				m.prevHash = ghub.Fingerprint(snap)
 				if m.baselineHash != "" && m.prevHash != m.baselineHash {
 					m.activityCount++
 					m.reviewArmed = true
 					m.addEvent(time.Now(), yellowStyle.Render("●"), "Review activity detected during CI", "")
-				} else if snap.ThreadCount > 0 {
+				} else if ghub.HasExistingReviewState(snap) {
 					m.reviewArmed = true
 					m.addEvent(time.Now(), yellowStyle.Render("●"), "Existing review state detected", "")
 				}
@@ -381,13 +385,14 @@ func (m watcherModel) handleReviewPollResult(msg reviewPollResultMsg) (watcherMo
 		m.total = 0
 		return m, m.pollCmd()
 	}
+	m.reviewers = msg.snapshot.Reviewers
 
 	// Compare fingerprints.
 	newHash := ghub.Fingerprint(msg.snapshot)
 	sawActivity := false
 	if m.prevHash == "" {
 		m.prevHash = newHash
-		if msg.snapshot.ThreadCount > 0 {
+		if ghub.HasExistingReviewState(msg.snapshot) {
 			m.lastActivityAt = now
 			m.reviewArmed = true
 			m.addEvent(now, yellowStyle.Render("●"), "Existing review state detected", "")
@@ -478,9 +483,12 @@ func (m watcherModel) finishReviewWait(phase domain.ReviewWatchPhase, now time.T
 		m.reviewTailProbes,
 		m.reviewTailRearmed,
 	)
+	if len(m.reviewers) != 0 {
+		settlement.Reviewers = m.reviewers
+	}
 
 	if m.statusTransition {
-		return m, func() tea.Msg { return watchDoneMsg{settlement: settlement} }
+		return m, func() tea.Msg { return watchDoneMsg{settlement: settlement, headSHA: m.initialHeadSHA} }
 	}
 	return m, nil
 }

@@ -105,15 +105,16 @@ func AggregateStatus(statuses []OverallStatus) OverallStatus {
 
 // CheckRun represents a CI check run.
 type CheckRun struct {
-	ID          int64        `json:"id"`
-	Name        string       `json:"name"`
-	Status      string       `json:"status"`     // queued, in_progress, completed
-	Conclusion  string       `json:"conclusion"` // success, failure, neutral, cancelled, skipped, timed_out, action_required
-	StartedAt   time.Time    `json:"started_at"`
-	CompletedAt time.Time    `json:"completed_at,omitzero"`
-	HTMLURL     string       `json:"html_url"`
-	Annotations []Annotation `json:"annotations,omitempty"`
-	LogExcerpt  string       `json:"log_excerpt,omitempty"`
+	ID             int64        `json:"id"`
+	Name           string       `json:"name"`
+	Status         string       `json:"status"`     // queued, in_progress, completed
+	Conclusion     string       `json:"conclusion"` // success, failure, neutral, cancelled, skipped, timed_out, action_required
+	StartedAt      time.Time    `json:"started_at"`
+	CompletedAt    time.Time    `json:"completed_at,omitzero"`
+	HTMLURL        string       `json:"html_url"`
+	Annotations    []Annotation `json:"annotations,omitempty"`
+	LogExcerpt     string       `json:"log_excerpt,omitempty"`
+	IsCommitStatus bool         `json:"-"`
 }
 
 // Annotation represents a check run annotation (lint error, test failure, etc.).
@@ -268,6 +269,13 @@ type ReviewMonitor struct {
 	WaitSeconds   int              `json:"wait_seconds"`
 	TailProbes    int              `json:"tail_probes,omitempty"`
 	TailRearmed   bool             `json:"tail_rearmed,omitempty"`
+	Reviewers     []ReviewerState  `json:"reviewers"`
+}
+
+type ReviewerState struct {
+	Bot          string `json:"bot"`
+	HeadReviewed string `json:"head_reviewed"`
+	Status       string `json:"status"`
 }
 
 // ReviewSettlement is kept as a compatibility alias for older code and output.
@@ -288,6 +296,7 @@ func NewReviewMonitor(
 		WaitSeconds:   waitSeconds,
 		TailProbes:    tailProbes,
 		TailRearmed:   tailRearmed,
+		Reviewers:     []ReviewerState{},
 	}
 }
 
@@ -316,23 +325,24 @@ func reviewConfidenceFor(
 // ActivitySnapshot captures lightweight review activity metadata for settlement fingerprinting.
 // A single GraphQL query populates this; changes in any field produce a different fingerprint hash.
 type ActivitySnapshot struct {
-	HeadSHA               string         `json:"head_sha"`
-	PRUpdatedAt           time.Time      `json:"pr_updated_at,omitempty"`
-	PRLastEditedAt        time.Time      `json:"pr_last_edited_at,omitempty"`
-	PREditorLogin         string         `json:"pr_editor_login,omitempty"`
-	PREditorType          string         `json:"pr_editor_type,omitempty"`
-	PRReviewSignal        PRReviewSignal `json:"pr_review_signal,omitempty"`
-	ReviewDecision        string         `json:"review_decision,omitempty"`
-	ThreadCount           int            `json:"thread_count"`
-	UnresolvedThreadCount int            `json:"unresolved_thread_count,omitempty"`
-	ReviewCount           int            `json:"review_count"`
-	ThreadIDs             []string       `json:"thread_ids"`
-	ThreadStates          []bool         `json:"thread_states"` // isResolved per thread
-	ThreadEdits           []time.Time    `json:"thread_edits"`  // updatedAt per thread
-	ReviewIDs             []string       `json:"review_ids"`
-	ReviewStates          []string       `json:"review_states"` // state per review
-	ReviewTimes           []time.Time    `json:"review_times"`  // submittedAt per review
-	ReactionCounts        []ReactionStat `json:"reaction_counts,omitempty"`
+	HeadSHA               string          `json:"head_sha"`
+	PRUpdatedAt           time.Time       `json:"pr_updated_at,omitempty"`
+	PRLastEditedAt        time.Time       `json:"pr_last_edited_at,omitempty"`
+	PREditorLogin         string          `json:"pr_editor_login,omitempty"`
+	PREditorType          string          `json:"pr_editor_type,omitempty"`
+	PRReviewSignal        PRReviewSignal  `json:"pr_review_signal,omitempty"`
+	ReviewDecision        string          `json:"review_decision,omitempty"`
+	ThreadCount           int             `json:"thread_count"`
+	UnresolvedThreadCount int             `json:"unresolved_thread_count,omitempty"`
+	ReviewCount           int             `json:"review_count"`
+	ThreadIDs             []string        `json:"thread_ids"`
+	ThreadStates          []bool          `json:"thread_states"` // isResolved per thread
+	ThreadEdits           []time.Time     `json:"thread_edits"`  // updatedAt per thread
+	ReviewIDs             []string        `json:"review_ids"`
+	ReviewStates          []string        `json:"review_states"` // state per review
+	ReviewTimes           []time.Time     `json:"review_times"`  // submittedAt per review
+	ReactionCounts        []ReactionStat  `json:"reaction_counts,omitempty"`
+	Reviewers             []ReviewerState `json:"reviewers,omitempty"`
 }
 
 type ReactionStat struct {
@@ -350,16 +360,17 @@ type WatchEvent struct {
 
 // WatchStatus represents the aggregate status emitted on each poll cycle.
 type WatchStatus struct {
-	Timestamp     time.Time     `json:"timestamp"`
-	OverallStatus OverallStatus `json:"overall_status"`
-	Completed     int           `json:"completed"`
-	Total         int           `json:"total"`
-	PassCount     int           `json:"pass_count"`
-	FailCount     int           `json:"fail_count"`
-	PendingCount  int           `json:"pending_count"`
-	Events        []WatchEvent  `json:"events,omitempty"`
-	Final         bool          `json:"final"`
-	Fallback      string        `json:"fallback,omitempty"` // see ChecksResult.Fallback
+	Timestamp      time.Time     `json:"timestamp"`
+	OverallStatus  OverallStatus `json:"overall_status"`
+	Completed      int           `json:"completed"`
+	Total          int           `json:"total"`
+	PassCount      int           `json:"pass_count"`
+	FailCount      int           `json:"fail_count"`
+	PendingCount   int           `json:"pending_count"`
+	Events         []WatchEvent  `json:"events,omitempty"`
+	Final          bool          `json:"final"`
+	Fallback       string        `json:"fallback,omitempty"` // see ChecksResult.Fallback
+	RestartHeadSHA string        `json:"restart_head_sha,omitempty"`
 
 	// Review-await phase fields (populated only during --await-review).
 	ReviewPhase      ReviewWatchPhase `json:"review_phase,omitempty"`
@@ -377,6 +388,8 @@ type StatusResult struct {
 	Reviews       []Review          `json:"reviews"`
 	StaleReviews  []Review          `json:"stale_reviews"`
 	IsMergeReady  bool              `json:"is_merge_ready"`
+	MergeState    string            `json:"merge_state"`
+	Blockers      []string          `json:"blockers"`
 	PRAge         string            `json:"pr_age,omitempty"`
 	LastUpdate    string            `json:"last_update,omitempty"`
 	ReviewCycles  int               `json:"review_cycles,omitempty"`

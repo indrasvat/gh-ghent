@@ -63,6 +63,26 @@ func TestDefaultReviewWatchConfig(t *testing.T) {
 	}
 }
 
+func TestReviewWaitArmsOnCompletedCodeRabbit(t *testing.T) {
+	snap := &domain.ActivitySnapshot{
+		HeadSHA: "head", Reviewers: []domain.ReviewerState{{Bot: "coderabbit", HeadReviewed: "head", Status: "success"}},
+	}
+	cfg := DefaultReviewWatchConfig()
+	cfg.HardTimeout = 7 * time.Second
+	cfg.DebounceWindow = 2 * time.Second
+	cfg.PollInterval = time.Nanosecond
+	cfg.TailIntervals = []time.Duration{time.Nanosecond}
+	clock := &fakeReviewClock{now: time.Now(), step: time.Second}
+	result, err := watchReviewsWithProbe(context.Background(), &bytes.Buffer{}, &formatter.JSONFormatter{},
+		"o", "r", 1, "head", Fingerprint(snap), cfg, clock.Now, scriptedProbe([]*domain.ActivitySnapshot{snap}, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Settlement.Phase != domain.ReviewPhaseSettled || result.Settlement.TailProbes != 1 {
+		t.Fatalf("settlement = %+v, want quiet-window settlement with a tail probe", result.Settlement)
+	}
+}
+
 func TestWatchReviewResultTypes(t *testing.T) {
 	// Test that WatchReviewResult correctly carries settlement and head change info.
 	result := WatchReviewResult{
