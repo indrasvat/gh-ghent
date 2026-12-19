@@ -29,6 +29,7 @@ func (c *Client) WatchChecks(
 	interval time.Duration,
 	clock func() time.Time,
 	waitAll bool,
+	beforeReview bool,
 ) (domain.OverallStatus, error) {
 	if clock == nil {
 		clock = time.Now
@@ -39,7 +40,7 @@ func (c *Client) WatchChecks(
 	pollCount := 0
 
 	for {
-		result, err := c.FetchChecks(ctx, owner, repo, pr)
+		result, err := c.fetchChecks(ctx, owner, repo, pr, beforeReview)
 		if err != nil {
 			return "", fmt.Errorf("watch poll: %w", err)
 		}
@@ -215,6 +216,17 @@ func watchReviewsWithProbe(
 	if err != nil {
 		return nil, fmt.Errorf("review watch initial probe: %w", err)
 	}
+	if snap.HeadSHA != initialHeadSHA {
+		return &WatchReviewResult{HeadChanged: true, NewHeadSHA: snap.HeadSHA}, nil
+	}
+	reviewers := snap.Reviewers
+	newMonitor := func(phase domain.ReviewWatchPhase, now time.Time) domain.ReviewMonitor {
+		monitor := domain.NewReviewMonitor(phase, activityCount, int(now.Sub(startAt).Seconds()), tailProbes, tailRearmed)
+		if len(reviewers) != 0 {
+			monitor.Reviewers = reviewers
+		}
+		return monitor
+	}
 	prevHash := Fingerprint(snap)
 
 	// Compare against baseline (taken before CI watch started).
@@ -242,13 +254,7 @@ func watchReviewsWithProbe(
 			OverallStatus: domain.StatusPass,
 			Final:         true,
 		}
-		monitor := domain.NewReviewMonitor(
-			domain.ReviewPhaseSettled,
-			activityCount,
-			int(now.Sub(startAt).Seconds()),
-			tailProbes,
-			tailRearmed,
-		)
+		monitor := newMonitor(domain.ReviewPhaseSettled, now)
 		return emitFinalReviewWatchStatus(w, f, status, monitor), nil
 	}
 
@@ -265,13 +271,7 @@ func watchReviewsWithProbe(
 				ReviewConfidence: domain.ReviewConfidenceLow,
 				ReviewTailProbes: tailProbes,
 			}
-			monitor := domain.NewReviewMonitor(
-				domain.ReviewPhaseTimeout,
-				activityCount,
-				int(now.Sub(startAt).Seconds()),
-				tailProbes,
-				tailRearmed,
-			)
+			monitor := newMonitor(domain.ReviewPhaseTimeout, now)
 			return emitFinalReviewWatchStatus(w, f, status, monitor), nil
 		}
 		sleepDur := min(currentInterval, remaining)
@@ -300,7 +300,6 @@ func watchReviewsWithProbe(
 			}
 
 			// Emit status with error info but continue.
-			totalElapsed := now.Sub(startAt)
 			status := &domain.WatchStatus{
 				Timestamp:        now,
 				OverallStatus:    domain.StatusPass,
@@ -314,13 +313,7 @@ func watchReviewsWithProbe(
 
 			// Hard timeout still applies during errors.
 			if !now.Before(deadline) {
-				monitor := domain.NewReviewMonitor(
-					domain.ReviewPhaseTimeout,
-					activityCount,
-					int(totalElapsed.Seconds()),
-					tailProbes,
-					tailRearmed,
-				)
+				monitor := newMonitor(domain.ReviewPhaseTimeout, now)
 				return &WatchReviewResult{Settlement: monitor}, nil
 			}
 			continue
@@ -337,6 +330,7 @@ func watchReviewsWithProbe(
 				NewHeadSHA:  snap.HeadSHA,
 			}, nil
 		}
+		reviewers = snap.Reviewers
 
 		// Compare fingerprints.
 		newHash := Fingerprint(snap)
@@ -364,7 +358,6 @@ func watchReviewsWithProbe(
 		}
 
 		idleDuration := now.Sub(lastActivityAt)
-		totalElapsed := now.Sub(startAt)
 
 		// Emit review watch status.
 		status := &domain.WatchStatus{
@@ -374,6 +367,11 @@ func watchReviewsWithProbe(
 			ReviewIdleSecs:   int(idleDuration.Seconds()),
 			ReviewTimeoutIn:  max(0, int(deadline.Sub(now).Seconds())),
 			ReviewTailProbes: tailProbes,
+		}
+
+		if !now.Before(deadline) {
+			monitor := newMonitor(domain.ReviewPhaseTimeout, now)
+			return emitFinalReviewWatchStatus(w, f, status, monitor), nil
 		}
 
 		if snap.PRReviewSignal == domain.PRReviewSignalReviewing {
@@ -387,13 +385,7 @@ func watchReviewsWithProbe(
 			status.ReviewTailProbes = tailProbes
 			tailIndex++
 			if tailIndex >= len(cfg.TailIntervals) {
-				monitor := domain.NewReviewMonitor(
-					domain.ReviewPhaseSettled,
-					activityCount,
-					int(totalElapsed.Seconds()),
-					tailProbes,
-					tailRearmed,
-				)
+				monitor := newMonitor(domain.ReviewPhaseSettled, now)
 				return emitFinalReviewWatchStatus(w, f, status, monitor), nil
 			}
 			_ = f.FormatWatchStatus(w, status)
@@ -404,13 +396,7 @@ func watchReviewsWithProbe(
 			if !sawActivity {
 				activityCount++
 			}
-			monitor := domain.NewReviewMonitor(
-				domain.ReviewPhaseSettled,
-				activityCount,
-				int(totalElapsed.Seconds()),
-				tailProbes,
-				tailRearmed,
-			)
+			monitor := newMonitor(domain.ReviewPhaseSettled, now)
 			return emitFinalReviewWatchStatus(w, f, status, monitor), nil
 		}
 
@@ -422,31 +408,13 @@ func watchReviewsWithProbe(
 		// is the safety valve.
 		if reviewArmed && idleDuration >= cfg.DebounceWindow {
 			if len(cfg.TailIntervals) == 0 {
-				monitor := domain.NewReviewMonitor(
-					domain.ReviewPhaseSettled,
-					activityCount,
-					int(totalElapsed.Seconds()),
-					tailProbes,
-					tailRearmed,
-				)
+				monitor := newMonitor(domain.ReviewPhaseSettled, now)
 				return emitFinalReviewWatchStatus(w, f, status, monitor), nil
 			}
 			tailIndex = 0
 			status.ReviewConfidence = domain.ReviewConfidenceMedium
 			_ = f.FormatWatchStatus(w, status)
 			continue
-		}
-
-		// Check hard timeout.
-		if !now.Before(deadline) {
-			monitor := domain.NewReviewMonitor(
-				domain.ReviewPhaseTimeout,
-				activityCount,
-				int(totalElapsed.Seconds()),
-				tailProbes,
-				tailRearmed,
-			)
-			return emitFinalReviewWatchStatus(w, f, status, monitor), nil
 		}
 
 		_ = f.FormatWatchStatus(w, status)

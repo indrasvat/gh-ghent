@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -12,8 +13,7 @@ import (
 )
 
 // activityProbeQuery fetches minimal metadata for review settlement fingerprinting.
-// This is deliberately lightweight: no comment bodies, no diff hunks, no deep pagination.
-// One query per poll cycle at 15s intervals.
+// Inline comments contribute timestamps. Top-level bodies carry the Codex state marker.
 //
 // Uses updatedAt on the last comment (not just createdAt) to detect comment edits.
 const activityProbeQuery = `
@@ -29,6 +29,13 @@ query($owner: String!, $repo: String!, $pr: Int!) {
         login
       }
       reviewDecision
+      comments(last: 100) {
+        nodes { body author { login __typename } }
+        pageInfo { hasPreviousPage startCursor }
+      }
+      commits(last: 1) {
+        nodes { commit { oid status { context(name: "CodeRabbit") { state } } } }
+      }
       reactionGroups {
         content
         reactors {
@@ -95,7 +102,20 @@ type activityResponse struct {
 				TypeName string `json:"__typename"`
 				Login    string `json:"login"`
 			} `json:"editor"`
-			ReviewDecision string `json:"reviewDecision"`
+			ReviewDecision string           `json:"reviewDecision"`
+			Comments       activityComments `json:"comments"`
+			Commits        struct {
+				Nodes []struct {
+					Commit struct {
+						OID    string `json:"oid"`
+						Status struct {
+							Context struct {
+								State string `json:"state"`
+							} `json:"context"`
+						} `json:"status"`
+					} `json:"commit"`
+				} `json:"nodes"`
+			} `json:"commits"`
 			ReactionGroups []struct {
 				Content  string `json:"content"`
 				Reactors struct {
@@ -134,6 +154,80 @@ type activityResponse struct {
 			} `json:"latestReviews"`
 		} `json:"pullRequest"`
 	} `json:"repository"`
+}
+
+type activityComments struct {
+	Nodes []struct {
+		Body   string `json:"body"`
+		Author struct {
+			Login    string `json:"login"`
+			TypeName string `json:"__typename"`
+		} `json:"author"`
+	} `json:"nodes"`
+	PageInfo struct {
+		HasPreviousPage bool   `json:"hasPreviousPage"`
+		StartCursor     string `json:"startCursor"`
+	} `json:"pageInfo"`
+}
+
+const olderActivityCommentsQuery = `
+query($owner: String!, $repo: String!, $pr: Int!, $before: String!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $pr) {
+      comments(last: 100, before: $before) {
+        nodes { body author { login __typename } }
+        pageInfo { hasPreviousPage startCursor }
+      }
+    }
+  }
+}
+`
+
+func (c *Client) codexReviewer(ctx context.Context, vars map[string]any, comments activityComments) (domain.ReviewerState, bool, error) {
+	for {
+		for i := len(comments.Nodes) - 1; i >= 0; i-- {
+			comment := comments.Nodes[i]
+			if isCodexBotEditor(comment.Author.TypeName, comment.Author.Login) {
+				if reviewer, ok := parseCodexReviewer(comment.Body); ok {
+					return reviewer, true, nil
+				}
+			}
+		}
+		if !comments.PageInfo.HasPreviousPage {
+			return domain.ReviewerState{}, false, nil
+		}
+		vars["before"] = comments.PageInfo.StartCursor
+		var resp activityResponse
+		if err := doWithRetry(func() error {
+			return c.gql.DoWithContext(ctx, olderActivityCommentsQuery, vars, &resp)
+		}); err != nil {
+			return domain.ReviewerState{}, false, fmt.Errorf("probe Codex review state: %w", classifyError(err))
+		}
+		if resp.Repository.PullRequest == nil {
+			return domain.ReviewerState{}, false, fmt.Errorf("probe Codex review state: pull request not found")
+		}
+		comments = resp.Repository.PullRequest.Comments
+	}
+}
+
+func parseCodexReviewer(body string) (domain.ReviewerState, bool) {
+	_, payload, present := strings.Cut(body, "<!-- codex-review-state:v1")
+	if !present {
+		return domain.ReviewerState{}, false
+	}
+	reviewer := domain.ReviewerState{Bot: "codex", Status: "unknown"}
+	state, _, closed := strings.Cut(payload, "-->")
+	var parsed struct {
+		CodeReview struct {
+			CommitSHA string `json:"commit_sha"`
+			Status    string `json:"status"`
+		} `json:"code_review"`
+	}
+	if closed && json.Unmarshal([]byte(state), &parsed) == nil && parsed.CodeReview.Status != "" {
+		reviewer.Status = parsed.CodeReview.Status
+		reviewer.HeadReviewed = parsed.CodeReview.CommitSHA
+	}
+	return reviewer, true
 }
 
 type reactionConnection struct {
@@ -262,6 +356,30 @@ func (c *Client) ProbeActivity(ctx context.Context, owner, repo string, pr int) 
 		classifyPRReviewSignal(pr_.Body, snap.PREditorType, snap.PREditorLogin),
 		classifyPRReactionSignal(pr_.EyesReactions, pr_.ThumbsUpReactions),
 	)
+	codex, hasMarker, err := c.codexReviewer(ctx, vars, pr_.Comments)
+	if err != nil {
+		return nil, err
+	}
+	if hasMarker {
+		snap.Reviewers = append(snap.Reviewers, codex)
+		snap.PRReviewSignal = domain.PRReviewSignalReviewing
+		if snap.HeadSHA != "" && codex.HeadReviewed == snap.HeadSHA && codex.Status == "completed" {
+			snap.PRReviewSignal = domain.PRReviewSignalApproved
+		}
+	}
+	for _, node := range pr_.Commits.Nodes {
+		state := strings.ToLower(node.Commit.Status.Context.State)
+		if node.Commit.OID != snap.HeadSHA || state == "" {
+			continue
+		}
+		reviewer := domain.ReviewerState{Bot: "coderabbit", Status: state}
+		if state == "pending" || state == "expected" {
+			snap.PRReviewSignal = domain.PRReviewSignalReviewing
+		} else {
+			reviewer.HeadReviewed = snap.HeadSHA
+		}
+		snap.Reviewers = append(snap.Reviewers, reviewer)
+	}
 	if pr_.UpdatedAt != "" {
 		snap.PRUpdatedAt, _ = time.Parse(time.RFC3339, pr_.UpdatedAt)
 	}
@@ -438,6 +556,9 @@ func Fingerprint(snap *domain.ActivitySnapshot) string {
 		snap.PRReviewSignal,
 		snap.ReviewDecision)
 	fmt.Fprintf(h, "tc:%d utc:%d rc:%d\n", snap.ThreadCount, snap.UnresolvedThreadCount, snap.ReviewCount)
+	for _, reviewer := range snap.Reviewers {
+		fmt.Fprintf(h, "bot:%s:%s:%s\n", reviewer.Bot, reviewer.HeadReviewed, reviewer.Status)
+	}
 	for _, r := range snap.ReactionCounts {
 		fmt.Fprintf(h, "reaction:%s:%d\n", r.Content, r.TotalCount)
 	}

@@ -211,18 +211,23 @@ gh ghent status --pr 42 --format json | jq '.stale_reviews'
 | `--review-timeout` | Hard timeout for `--await-review` (default: `5m`) |
 | `--quiet` | Silent on merge-ready (exit 0), full output on not-ready (exit 1) |
 | `--compact` | One-line-per-thread compact digest for agents |
-| `--solo` | Skip approval requirement for single-maintainer repos |
+| `--solo` | Skip ghent’s approval requirement for single-maintainer repos |
 
-Merge-ready when: no unresolved threads + all checks pass + at least one approval.
-With `--solo`, the approval requirement is skipped (but `CHANGES_REQUESTED` still blocks).
-Stale `CHANGES_REQUESTED` reviews still block until explicitly dismissed. `status` surfaces them in
-`stale_reviews` and suggests a safe `gh ghent dismiss` command.
+`status` evaluates GitHub’s `merge_state`, unresolved threads, check runs and commit
+statuses, and each reviewer’s latest submitted decision. `blockers` names the reasons
+for a false verdict. `BEHIND` blocks when the base branch requires up-to-date branches,
+and ghent retries an `UNKNOWN` merge state once. `--solo` skips ghent’s own approval
+requirement. Current change requests and GitHub’s required approvals still apply.
+`stale_reviews` lists active change requests from earlier commits.
 
-`--await-review` watches Codex-owned PR-level review signals as well as threads and reviews.
-On repos with Codex enabled, an `eyes` marker keeps the review wait open; a Codex-owned
-`thumbs up` completion marker can end the wait early, after which `status` still performs
-the normal full threads/checks/reviews fetch. Repos without Codex keep the conservative
-thread/review polling behavior.
+`--await-review` reads Codex’s top-level review state when available. Only completion
+for the current head counts. Older PR body and reaction signals apply when the state
+comment is absent. A pending CodeRabbit commit status keeps the review wait open.
+Inspect `review_monitor.reviewers` for the bot, reported commit, and status.
+
+JSON await output is one compact result document on stdout, including when the
+verdict exits with code 1. Progress stays on stderr with `"type":"progress"`.
+`--quiet` suppresses the result when ready.
 
 Exit codes: `0` = merge-ready, `1` = not merge-ready.
 

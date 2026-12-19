@@ -566,7 +566,7 @@ func TestSetAsyncFetchMarksLoading(t *testing.T) {
 	app.SetAsyncFetch(
 		func() (*domain.CommentsResult, error) { return nil, nil },
 		func() (*domain.ChecksResult, error) { return nil, nil },
-		func() ([]domain.Review, error) { return nil, nil },
+		func() ([]domain.Review, domain.MergeInfo, error) { return nil, domain.MergeInfo{}, nil },
 	)
 	if !app.commentsLoading || !app.checksLoading || !app.reviewsLoading {
 		t.Error("expected all loading flags to be true after SetAsyncFetch")
@@ -588,8 +588,8 @@ func TestAsyncInitReturnsCommands(t *testing.T) {
 		func() (*domain.ChecksResult, error) {
 			return &domain.ChecksResult{PassCount: 5}, nil
 		},
-		func() ([]domain.Review, error) {
-			return []domain.Review{{Author: "alice", State: domain.ReviewApproved}}, nil
+		func() ([]domain.Review, domain.MergeInfo, error) {
+			return []domain.Review{{Author: "alice", State: domain.ReviewApproved}}, domain.MergeInfo{}, nil
 		},
 	)
 

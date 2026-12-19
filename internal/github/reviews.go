@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"time"
 
 	"github.com/indrasvat/gh-ghent/internal/domain"
@@ -15,6 +16,18 @@ query($owner: String!, $repo: String!, $pr: Int!, $after: String) {
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $pr) {
       headRefOid
+      state
+      isDraft
+      mergeable
+      mergeStateStatus
+      reviewDecision
+      baseRefName
+      baseRef {
+        branchProtectionRule {
+          requiresStatusChecks
+          requiresStrictStatusChecks
+        }
+      }
       reviews(first: 100, after: $after) {
         nodes {
           id
@@ -43,8 +56,20 @@ query($owner: String!, $repo: String!, $pr: Int!, $after: String) {
 type reviewsResponse struct {
 	Repository struct {
 		PullRequest *struct {
-			HeadRefOID string `json:"headRefOid"`
-			Reviews    struct {
+			HeadRefOID     string `json:"headRefOid"`
+			State          string `json:"state"`
+			IsDraft        bool   `json:"isDraft"`
+			Mergeable      string `json:"mergeable"`
+			MergeState     string `json:"mergeStateStatus"`
+			ReviewDecision string `json:"reviewDecision"`
+			BaseRefName    string `json:"baseRefName"`
+			BaseRef        struct {
+				BranchProtectionRule struct {
+					RequiresStatusChecks       bool `json:"requiresStatusChecks"`
+					RequiresStrictStatusChecks bool `json:"requiresStrictStatusChecks"`
+				} `json:"branchProtectionRule"`
+			} `json:"baseRef"`
+			Reviews struct {
 				Nodes    []reviewNode `json:"nodes"`
 				PageInfo struct {
 					HasNextPage bool   `json:"hasNextPage"`
@@ -72,6 +97,12 @@ type reviewNode struct {
 
 // FetchReviews retrieves all reviews for a PR via GraphQL with pagination.
 func (c *Client) FetchReviews(ctx context.Context, owner, repo string, pr int) ([]domain.Review, error) {
+	reviews, _, err := c.FetchPRReviews(ctx, owner, repo, pr)
+	return reviews, err
+}
+
+// FetchPRReviews retrieves review history and the PR's merge state.
+func (c *Client) FetchPRReviews(ctx context.Context, owner, repo string, pr int) ([]domain.Review, domain.MergeInfo, error) {
 	ctx, cancel := withTimeout(ctx)
 	defer cancel()
 
@@ -80,7 +111,9 @@ func (c *Client) FetchReviews(ctx context.Context, owner, repo string, pr int) (
 
 	var allNodes []reviewNode
 	var cursor *string
-	var headRefOID string
+	var info domain.MergeInfo
+	var baseRefName string
+	retriedUnknown := false
 
 	for {
 		vars := map[string]interface{}{
@@ -94,17 +127,30 @@ func (c *Client) FetchReviews(ctx context.Context, owner, repo string, pr int) (
 		if err := doWithRetry(func() error {
 			return c.gql.DoWithContext(ctx, reviewsQuery, vars, &resp)
 		}); err != nil {
-			return nil, classifyWithContext(err, "pull request", fmt.Sprintf("PR #%d in %s/%s", pr, owner, repo))
+			return nil, info, classifyWithContext(err, "pull request", fmt.Sprintf("PR #%d in %s/%s", pr, owner, repo))
 		}
 
 		if resp.Repository.PullRequest == nil {
-			return nil, &NotFoundError{
+			return nil, info, &NotFoundError{
 				Resource: "pull request",
 				Detail:   fmt.Sprintf("PR #%d in %s/%s", pr, owner, repo),
 			}
 		}
 
-		headRefOID = resp.Repository.PullRequest.HeadRefOID
+		pull := resp.Repository.PullRequest
+		if cursor == nil {
+			info = domain.MergeInfo{
+				HeadSHA: pull.HeadRefOID, State: pull.State, IsDraft: pull.IsDraft,
+				Mergeable: pull.Mergeable, MergeState: pull.MergeState, ReviewDecision: pull.ReviewDecision,
+				RequiresUpToDate: pull.BaseRef.BranchProtectionRule.RequiresStatusChecks &&
+					pull.BaseRef.BranchProtectionRule.RequiresStrictStatusChecks,
+			}
+			baseRefName = pull.BaseRefName
+			if pull.State == "OPEN" && (pull.Mergeable == "UNKNOWN" || pull.MergeState == "UNKNOWN") && !retriedUnknown {
+				retriedUnknown = true
+				continue
+			}
+		}
 		allNodes = append(allNodes, resp.Repository.PullRequest.Reviews.Nodes...)
 
 		if !resp.Repository.PullRequest.Reviews.PageInfo.HasNextPage {
@@ -115,7 +161,37 @@ func (c *Client) FetchReviews(ctx context.Context, owner, repo string, pr int) (
 
 	slog.Debug("fetched reviews", "count", len(allNodes), "duration", time.Since(start))
 
-	return mapReviewsToDomain(allNodes, headRefOID)
+	if info.MergeState == "BEHIND" && !info.RequiresUpToDate && baseRefName != "" {
+		strict, err := c.rulesRequireUpToDate(ctx, owner, repo, baseRefName)
+		if err != nil {
+			return nil, info, fmt.Errorf("fetch base branch rules: %w", err)
+		}
+		info.RequiresUpToDate = strict
+	}
+	reviews, err := mapReviewsToDomain(allNodes, info.HeadSHA)
+	return reviews, info, err
+}
+
+func (c *Client) rulesRequireUpToDate(ctx context.Context, owner, repo, branch string) (bool, error) {
+	path := fmt.Sprintf("repos/%s/%s/rules/branches/%s", owner, repo, url.PathEscape(branch))
+	var rules []struct {
+		Type       string `json:"type"`
+		Parameters struct {
+			Strict bool       `json:"strict_required_status_checks_policy"`
+			Checks []struct{} `json:"required_status_checks"`
+		} `json:"parameters"`
+	}
+	if err := doWithRetry(func() error {
+		return c.rest.DoWithContext(ctx, "GET", path, nil, &rules)
+	}); err != nil {
+		return false, classifyError(err)
+	}
+	for _, rule := range rules {
+		if rule.Type == "required_status_checks" && rule.Parameters.Strict && len(rule.Parameters.Checks) > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // mapReviewsToDomain converts GraphQL review nodes to domain Review types.

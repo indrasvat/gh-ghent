@@ -111,6 +111,7 @@ type watcherModel struct {
 	baselineHash         string // fingerprint from before CI started
 	activityCount        int
 	reviewArmed          bool
+	reviewers            []domain.ReviewerState
 	initialHeadSHA       string
 	reviewTailIntervals  []time.Duration
 	reviewTailIndex      int
@@ -225,10 +226,12 @@ func (m watcherModel) handlePollResult(msg watchResultMsg) (watcherModel, tea.Cm
 			m.reviewTailRearmed = false
 			m.reviewLateExtensions = 0
 			m.reviewArmed = false
+			m.reviewers = nil
 
 			// Take initial probe and compare against baseline from before CI.
 			// If different, review activity happened during CI — arm debounce.
-			if snap, err := m.reviewFetchFn(); err == nil {
+			if snap, err := m.reviewFetchFn(); err == nil && snap.HeadSHA == m.initialHeadSHA {
+				m.reviewers = snap.Reviewers
 				m.prevHash = ghub.Fingerprint(snap)
 				if m.baselineHash != "" && m.prevHash != m.baselineHash {
 					m.activityCount++
@@ -381,6 +384,7 @@ func (m watcherModel) handleReviewPollResult(msg reviewPollResultMsg) (watcherMo
 		m.total = 0
 		return m, m.pollCmd()
 	}
+	m.reviewers = msg.snapshot.Reviewers
 
 	// Compare fingerprints.
 	newHash := ghub.Fingerprint(msg.snapshot)
@@ -478,6 +482,9 @@ func (m watcherModel) finishReviewWait(phase domain.ReviewWatchPhase, now time.T
 		m.reviewTailProbes,
 		m.reviewTailRearmed,
 	)
+	if len(m.reviewers) != 0 {
+		settlement.Reviewers = m.reviewers
+	}
 
 	if m.statusTransition {
 		return m, func() tea.Msg { return watchDoneMsg{settlement: settlement} }

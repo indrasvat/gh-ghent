@@ -9,7 +9,7 @@ import (
 
 func staleBlockingReviews(reviews []domain.Review) []domain.Review {
 	out := make([]domain.Review, 0, len(reviews))
-	for _, r := range reviews {
+	for _, r := range domain.LatestDecisiveReviews(reviews) {
 		if r.State == domain.ReviewChangesRequested && r.IsStale {
 			out = append(out, r)
 		}

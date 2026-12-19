@@ -8,7 +8,9 @@ import (
 )
 
 // JSONFormatter outputs results as indented JSON.
-type JSONFormatter struct{}
+type JSONFormatter struct {
+	SingleLineStatus bool
+}
 
 func (f *JSONFormatter) FormatComments(w io.Writer, result *domain.CommentsResult) error {
 	return encodeJSON(w, result)
@@ -35,7 +37,7 @@ func (f *JSONFormatter) FormatDismissResults(w io.Writer, result *domain.Dismiss
 }
 
 func (f *JSONFormatter) FormatStatus(w io.Writer, result *domain.StatusResult) error {
-	return encodeJSON(w, result)
+	return f.encodeStatus(w, result)
 }
 
 func (f *JSONFormatter) FormatCompactStatus(w io.Writer, result *domain.StatusResult) error {
@@ -68,6 +70,8 @@ func (f *JSONFormatter) FormatCompactStatus(w io.Writer, result *domain.StatusRe
 	type compactStatus struct {
 		PRNumber       int                      `json:"pr_number"`
 		IsMergeReady   bool                     `json:"is_merge_ready"`
+		MergeState     string                   `json:"merge_state"`
+		Blockers       []string                 `json:"blockers"`
 		PRAge          string                   `json:"pr_age,omitempty"`
 		LastUpdate     string                   `json:"last_update,omitempty"`
 		ReviewCycles   int                      `json:"review_cycles,omitempty"`
@@ -86,6 +90,8 @@ func (f *JSONFormatter) FormatCompactStatus(w io.Writer, result *domain.StatusRe
 	compact := compactStatus{
 		PRNumber:       result.PRNumber,
 		IsMergeReady:   result.IsMergeReady,
+		MergeState:     result.MergeState,
+		Blockers:       result.Blockers,
 		PRAge:          result.PRAge,
 		LastUpdate:     result.LastUpdate,
 		ReviewCycles:   result.ReviewCycles,
@@ -146,13 +152,23 @@ func (f *JSONFormatter) FormatCompactStatus(w io.Writer, result *domain.StatusRe
 		})
 	}
 
-	return encodeJSON(w, compact)
+	return f.encodeStatus(w, compact)
+}
+
+func (f *JSONFormatter) encodeStatus(w io.Writer, result any) error {
+	if f.SingleLineStatus {
+		return json.NewEncoder(w).Encode(result)
+	}
+	return encodeJSON(w, result)
 }
 
 func (f *JSONFormatter) FormatWatchStatus(w io.Writer, status *domain.WatchStatus) error {
 	// NDJSON: one compact JSON object per line (no indentation).
 	enc := json.NewEncoder(w)
-	return enc.Encode(status)
+	return enc.Encode(struct {
+		Type string `json:"type"`
+		*domain.WatchStatus
+	}{Type: "progress", WatchStatus: status})
 }
 
 func encodeJSON(w io.Writer, v any) error {

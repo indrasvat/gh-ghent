@@ -18,6 +18,7 @@ type statusModel struct {
 	comments      *domain.CommentsResult
 	checks        *domain.ChecksResult
 	reviews       []domain.Review
+	mergeInfo     domain.MergeInfo
 	reviewMonitor *domain.ReviewMonitor
 	width         int
 	height        int
@@ -85,37 +86,8 @@ func (m statusModel) renderContent() string {
 	return strings.Join(sections, "\n")
 }
 
-// isMergeReady mirrors the CLI's IsMergeReady logic.
 func (m statusModel) isMergeReady() bool {
-	if m.hasErrors {
-		return false
-	}
-	if m.comments != nil && m.comments.UnresolvedCount > 0 {
-		return false
-	}
-	if m.checks != nil && (m.checks.OverallStatus != domain.StatusPass || m.checks.Fallback != "") {
-		// Fallback checks can't see other apps' check runs (see cli.IsMergeReady).
-		return false
-	}
-	if m.reviews != nil {
-		for _, r := range m.reviews {
-			if r.State == domain.ReviewChangesRequested {
-				return false
-			}
-		}
-		if !m.solo {
-			hasApproval := false
-			for _, r := range m.reviews {
-				if r.State == domain.ReviewApproved {
-					hasApproval = true
-				}
-			}
-			if !hasApproval {
-				return false
-			}
-		}
-	}
-	return true
+	return !m.hasErrors && len(domain.MergeBlockers(m.comments, m.checks, m.reviews, m.mergeInfo, m.solo)) == 0
 }
 
 // View renders the status dashboard.

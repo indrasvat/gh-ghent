@@ -36,7 +36,7 @@ type combinedStatusResponse struct {
 // commit statuses, for tokens that may not read check runs. Third-party
 // check runs (apps that are not Actions) and annotations are not visible
 // this way, which the result's Fallback text says.
-func (c *Client) fetchChecksFallback(ctx context.Context, owner, repo string, pr int, sha string, denied *PermissionError) (*domain.ChecksResult, error) {
+func (c *Client) fetchChecksFallback(ctx context.Context, owner, repo string, pr int, sha string, denied *PermissionError, beforeReview bool) (*domain.ChecksResult, error) {
 	jobs, err := c.fetchActionsJobs(ctx, owner, repo, sha)
 	if err != nil {
 		return nil, fallbackError(denied, "Actions jobs", "actions: read", err)
@@ -45,7 +45,7 @@ func (c *Client) fetchChecksFallback(ctx context.Context, owner, repo string, pr
 	if err != nil {
 		return nil, fallbackError(denied, "commit statuses", "commit statuses: read", err)
 	}
-	result, err := mapChecksToDomain(ctx, c, owner, repo, pr, sha, append(jobs, statuses...))
+	result, err := mapChecksToDomain(ctx, c, owner, repo, pr, sha, append(jobs, statusesForCheckWatch(statuses, beforeReview)...))
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +120,7 @@ func (c *Client) fetchCommitStatuses(ctx context.Context, owner, repo, sha strin
 			return nil, classifyError(err)
 		}
 		for _, s := range resp.Statuses {
-			n := checkRunNode{ID: s.ID, Name: s.Context, Status: "completed", StartedAt: s.CreatedAt}
+			n := checkRunNode{ID: s.ID, Name: s.Context, Status: "completed", StartedAt: s.CreatedAt, isCommitStatus: true}
 			if s.TargetURL != nil {
 				n.HTMLURL = *s.TargetURL
 			}

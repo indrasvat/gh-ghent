@@ -1,0 +1,30 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "headRefOid": "794836ff1b8f44d0108a3e3af4f404e24ee37482",
+        "comments": {
+          "nodes": [
+            {
+              "author": {
+                "login": "chatgpt-codex-connector",
+                "__typename": "Bot"
+              },
+              "body": "<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {\"code_review\":{\"commit_sha\":\"abbdc99f24a5c0ce0e052ebb11499fe9aec0d34d\",\"has_any_findings\":false,\"has_unresolved_findings\":false,\"status\":\"completed\"},\"security_review\":{\"commit_sha\":null,\"has_any_findings\":null,\"has_unresolved_findings\":null,\"status\":null}} -->"
+            }
+          ]
+        },
+        "thumbsUpReactions": {
+          "nodes": [
+            {
+              "user": {
+                "__typename": "Bot",
+                "login": "chatgpt-codex-connector"
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}
