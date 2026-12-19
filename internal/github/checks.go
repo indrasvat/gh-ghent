@@ -126,10 +126,17 @@ func (c *Client) fetchChecks(ctx context.Context, owner, repo string, pr int, be
 	slog.Debug("fetched check runs", "count", len(runs), "duration", time.Since(start))
 
 	statuses, err := c.fetchCommitStatuses(ctx, owner, repo, sha)
-	if err != nil {
+	if err != nil && !errors.As(err, &denied) {
 		return nil, fmt.Errorf("fetch commit statuses: %w", err)
 	}
-	return mapChecksToDomain(ctx, c, owner, repo, pr, sha, append(runs, statusesForCheckWatch(statuses, beforeReview)...))
+	result, mapErr := mapChecksToDomain(ctx, c, owner, repo, pr, sha, append(runs, statusesForCheckWatch(statuses, beforeReview)...))
+	if mapErr != nil {
+		return nil, mapErr
+	}
+	if err != nil {
+		result.Fallback = fmt.Sprintf("commit statuses are not readable with this token (403: %s); only check runs are included", denied.Message)
+	}
+	return result, nil
 }
 
 func statusesForCheckWatch(statuses []checkRunNode, beforeReview bool) []checkRunNode {

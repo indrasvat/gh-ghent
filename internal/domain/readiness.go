@@ -4,13 +4,14 @@ import "strings"
 
 // MergeInfo captures GitHub's assessment for the head returned with PR reviews.
 type MergeInfo struct {
-	HeadSHA          string
-	State            string
-	IsDraft          bool
-	Mergeable        string
-	MergeState       string
-	ReviewDecision   string
-	RequiresUpToDate bool
+	HeadSHA           string
+	State             string
+	IsDraft           bool
+	Mergeable         string
+	MergeState        string
+	ReviewDecision    string
+	RequiresUpToDate  bool
+	BasePolicyUnknown bool
 }
 
 // LatestDecisiveReviews keeps the latest non-comment review from each reviewer.
@@ -38,7 +39,7 @@ func LatestDecisiveReviews(reviews []Review) []Review {
 	return latest
 }
 
-func MergeBlockers(threads *CommentsResult, checks *ChecksResult, reviews []Review, info MergeInfo, solo bool) []string {
+func MergeBlockers(threads *CommentsResult, checks *ChecksResult, reviews []Review, info MergeInfo, monitor *ReviewMonitor, solo bool) []string {
 	blockers := make([]string, 0)
 	if threads != nil && threads.UnresolvedCount > 0 {
 		blockers = append(blockers, "unresolved_threads")
@@ -90,8 +91,13 @@ func MergeBlockers(threads *CommentsResult, checks *ChecksResult, reviews []Revi
 		blockers = append(blockers, "merge_state_unknown")
 	case info.MergeState == "BEHIND" && info.RequiresUpToDate:
 		blockers = append(blockers, "branch_behind")
+	case info.BasePolicyUnknown:
+		blockers = append(blockers, "base_policy_unknown")
 	case info.MergeState == "BLOCKED" && len(blockers) == 0:
 		blockers = append(blockers, "github_blocked")
+	}
+	if monitor != nil && monitor.Phase == ReviewPhaseTimeout {
+		blockers = append(blockers, "review_pending")
 	}
 	return blockers
 }

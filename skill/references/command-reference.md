@@ -432,6 +432,8 @@ submitted decision from each reviewer. An approval supersedes a previous change
 request. `BEHIND` blocks when the base requires up-to-date branches, and `UNKNOWN`
 is retried once. `--solo` (or `GH_GHENT_SOLO=1`) skips ghent’s own approval
 requirement. GitHub’s required approvals and active change requests still apply.
+When ghent cannot read branch policy for a `BEHIND` PR, it reports
+`base_policy_unknown` and preserves the reviews.
 
 ### Watch Mode (--watch)
 
@@ -500,7 +502,7 @@ Interpretation:
 
 - `"settled"` + `"high"` → review activity stabilized through bounded confirmation probes
 - `"settled"` + `"medium"` → quiet observed, but confirmation was weaker
-- `"timeout"` + `"low"` → provisional result; additional bot comments may still arrive
+- `"timeout"` + `"low"` → provisional result with a `review_pending` blocker
 
 **Agent rule:** When review comments may still matter, always re-run `status --await-review`
 after each fix push. Do **not** switch to bare `--watch` for follow-up review cycles.

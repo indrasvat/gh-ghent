@@ -205,8 +205,10 @@ Exit codes: 0 = merge-ready, 1 = not merge-ready.`,
 							if probeErr == nil {
 								baselineHash = ghub.Fingerprint(freshSnap)
 							}
-							reviewHeadChanged = true
-							fmt.Fprintln(cmd.ErrOrStderr(), "New push detected, restarting CI watch...")
+							reviewHeadChanged = restart == maxRestarts
+							if !reviewHeadChanged {
+								fmt.Fprintln(cmd.ErrOrStderr(), "New push detected, restarting CI watch...")
+							}
 							continue
 						}
 						reviewMonitor = &result.Settlement
@@ -293,14 +295,14 @@ Exit codes: 0 = merge-ready, 1 = not merge-ready.`,
 				return err
 			}
 
-			blockers := domain.MergeBlockers(threads, checks, reviews, mergeInfo, Flags.Solo)
-			if reviewFetchFailed {
-				blockers = append(blockers, "reviews_unavailable")
-			}
 			if reviewMonitor != nil && (reviewHeadSHA != checks.HeadSHA ||
 				(mergeInfo.HeadSHA != "" && reviewHeadSHA != mergeInfo.HeadSHA)) {
 				reviewMonitor = nil
 				reviewHeadChanged = true
+			}
+			blockers := domain.MergeBlockers(threads, checks, reviews, mergeInfo, reviewMonitor, Flags.Solo)
+			if reviewFetchFailed {
+				blockers = append(blockers, "reviews_unavailable")
 			}
 			if reviewHeadChanged && !slices.Contains(blockers, "head_changed") {
 				blockers = append(blockers, "head_changed")
@@ -390,19 +392,6 @@ Exit codes: 0 = merge-ready, 1 = not merge-ready.`,
 	cmd.Flags().BoolVar(&botsOnly, "bots-only", false, "show only bot-originated threads in comments section")
 
 	return cmd
-}
-
-// IsMergeReady determines if a PR is ready to merge based on threads, checks, and reviews.
-//
-// Conditions:
-//  1. No unresolved threads
-//  2. All checks pass
-//  3. At least 1 approval and no CHANGES_REQUESTED reviews
-//
-// If reviews is nil (fetch failed), the approval requirement is skipped.
-// If solo is true, the approval requirement is skipped but CHANGES_REQUESTED still blocks.
-func IsMergeReady(threads *domain.CommentsResult, checks *domain.ChecksResult, reviews []domain.Review, solo bool) bool {
-	return len(domain.MergeBlockers(threads, checks, reviews, domain.MergeInfo{}, solo)) == 0
 }
 
 // computePRAge derives PR age from the earliest timestamp in threads/reviews.

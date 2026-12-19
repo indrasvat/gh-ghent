@@ -80,7 +80,8 @@ the checks from GitHub Actions jobs and commit statuses (needs `actions: read`
 and `commit statuses: read`) and says so in a `fallback` field. Check runs from
 other apps (not Actions) and annotations are not visible that way, so
 `is_merge_ready` stays `false` while the fallback is in use; job logs still
-work.
+work. If only commit statuses are denied, ghent returns the readable check runs
+with a `fallback` message and keeps the readiness verdict false.
 
 **Errors say which problem you hit** (all exit `2`): no token found; token
 rejected (401, with the Bearer hint); or token valid but missing a permission
@@ -216,7 +217,8 @@ gh ghent status --pr 42 --format json | jq '.stale_reviews'
 `status` evaluates GitHub’s `merge_state`, unresolved threads, check runs and commit
 statuses, and each reviewer’s latest submitted decision. `blockers` names the reasons
 for a false verdict. `BEHIND` blocks when the base branch requires up-to-date branches,
-and ghent retries an `UNKNOWN` merge state once. `--solo` skips ghent’s own approval
+and ghent retries an `UNKNOWN` merge state once. If GitHub withholds the base
+policy, `base_policy_unknown` marks the verdict as provisional. `--solo` skips ghent’s own approval
 requirement. Current change requests and GitHub’s required approvals still apply.
 `stale_reviews` lists active change requests from earlier commits.
 
@@ -224,6 +226,7 @@ requirement. Current change requests and GitHub’s required approvals still app
 for the current head counts. Older PR body and reaction signals apply when the state
 comment is absent. A pending CodeRabbit commit status keeps the review wait open.
 Inspect `review_monitor.reviewers` for the bot, reported commit, and status.
+A timed-out review adds `review_pending` to the blockers.
 
 JSON await output is one compact result document on stdout, including when the
 verdict exits with code 1. Progress stays on stderr with `"type":"progress"`.

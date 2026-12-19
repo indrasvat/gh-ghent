@@ -22,12 +22,6 @@ query($owner: String!, $repo: String!, $pr: Int!, $after: String) {
       mergeStateStatus
       reviewDecision
       baseRefName
-      baseRef {
-        branchProtectionRule {
-          requiresStatusChecks
-          requiresStrictStatusChecks
-        }
-      }
       reviews(first: 100, after: $after) {
         nodes {
           id
@@ -63,13 +57,7 @@ type reviewsResponse struct {
 			MergeState     string `json:"mergeStateStatus"`
 			ReviewDecision string `json:"reviewDecision"`
 			BaseRefName    string `json:"baseRefName"`
-			BaseRef        struct {
-				BranchProtectionRule struct {
-					RequiresStatusChecks       bool `json:"requiresStatusChecks"`
-					RequiresStrictStatusChecks bool `json:"requiresStrictStatusChecks"`
-				} `json:"branchProtectionRule"`
-			} `json:"baseRef"`
-			Reviews struct {
+			Reviews        struct {
 				Nodes    []reviewNode `json:"nodes"`
 				PageInfo struct {
 					HasNextPage bool   `json:"hasNextPage"`
@@ -97,12 +85,16 @@ type reviewNode struct {
 
 // FetchReviews retrieves all reviews for a PR via GraphQL with pagination.
 func (c *Client) FetchReviews(ctx context.Context, owner, repo string, pr int) ([]domain.Review, error) {
-	reviews, _, err := c.FetchPRReviews(ctx, owner, repo, pr)
+	reviews, _, err := c.fetchPRReviews(ctx, owner, repo, pr, false)
 	return reviews, err
 }
 
 // FetchPRReviews retrieves review history and the PR's merge state.
 func (c *Client) FetchPRReviews(ctx context.Context, owner, repo string, pr int) ([]domain.Review, domain.MergeInfo, error) {
+	return c.fetchPRReviews(ctx, owner, repo, pr, true)
+}
+
+func (c *Client) fetchPRReviews(ctx context.Context, owner, repo string, pr int, assessMerge bool) ([]domain.Review, domain.MergeInfo, error) {
 	ctx, cancel := withTimeout(ctx)
 	defer cancel()
 
@@ -142,12 +134,16 @@ func (c *Client) FetchPRReviews(ctx context.Context, owner, repo string, pr int)
 			info = domain.MergeInfo{
 				HeadSHA: pull.HeadRefOID, State: pull.State, IsDraft: pull.IsDraft,
 				Mergeable: pull.Mergeable, MergeState: pull.MergeState, ReviewDecision: pull.ReviewDecision,
-				RequiresUpToDate: pull.BaseRef.BranchProtectionRule.RequiresStatusChecks &&
-					pull.BaseRef.BranchProtectionRule.RequiresStrictStatusChecks,
 			}
 			baseRefName = pull.BaseRefName
-			if pull.State == "OPEN" && (pull.Mergeable == "UNKNOWN" || pull.MergeState == "UNKNOWN") && !retriedUnknown {
+			if assessMerge && !retriedUnknown && pull.State == "OPEN" &&
+				(pull.Mergeable == "UNKNOWN" || pull.MergeState == "UNKNOWN") {
 				retriedUnknown = true
+				select {
+				case <-ctx.Done():
+					return nil, info, ctx.Err()
+				case <-time.After(time.Second):
+				}
 				continue
 			}
 		}
@@ -161,15 +157,57 @@ func (c *Client) FetchPRReviews(ctx context.Context, owner, repo string, pr int)
 
 	slog.Debug("fetched reviews", "count", len(allNodes), "duration", time.Since(start))
 
-	if info.MergeState == "BEHIND" && !info.RequiresUpToDate && baseRefName != "" {
-		strict, err := c.rulesRequireUpToDate(ctx, owner, repo, baseRefName)
-		if err != nil {
-			return nil, info, fmt.Errorf("fetch base branch rules: %w", err)
+	if assessMerge && info.MergeState == "BEHIND" {
+		info.BasePolicyUnknown = baseRefName == ""
+		if baseRefName != "" {
+			strict, err := c.baseRequiresUpToDate(ctx, owner, repo, baseRefName)
+			info.RequiresUpToDate = strict
+			if err != nil {
+				slog.Debug("base branch policy unavailable", "branch", baseRefName, "error", err)
+				info.BasePolicyUnknown = true
+			}
 		}
-		info.RequiresUpToDate = strict
 	}
 	reviews, err := mapReviewsToDomain(allNodes, info.HeadSHA)
 	return reviews, info, err
+}
+
+const classicProtectionQuery = `
+query($owner: String!, $repo: String!, $ref: String!) {
+  repository(owner: $owner, name: $repo) {
+    ref(qualifiedName: $ref) {
+      branchProtectionRule { requiresStatusChecks requiresStrictStatusChecks }
+    }
+  }
+}
+`
+
+func (c *Client) baseRequiresUpToDate(ctx context.Context, owner, repo, branch string) (bool, error) {
+	strict, err := c.rulesRequireUpToDate(ctx, owner, repo, branch)
+	if strict || err != nil {
+		return strict, err
+	}
+	var resp struct {
+		Repository struct {
+			Ref *struct {
+				BranchProtectionRule struct {
+					RequiresStatusChecks       bool `json:"requiresStatusChecks"`
+					RequiresStrictStatusChecks bool `json:"requiresStrictStatusChecks"`
+				} `json:"branchProtectionRule"`
+			} `json:"ref"`
+		} `json:"repository"`
+	}
+	vars := map[string]any{"owner": owner, "repo": repo, "ref": "refs/heads/" + branch}
+	if err := doWithRetry(func() error {
+		return c.gql.DoWithContext(ctx, classicProtectionQuery, vars, &resp)
+	}); err != nil {
+		return false, classifyError(err)
+	}
+	if resp.Repository.Ref == nil {
+		return false, fmt.Errorf("base branch %q unavailable", branch)
+	}
+	rule := resp.Repository.Ref.BranchProtectionRule
+	return rule.RequiresStatusChecks && rule.RequiresStrictStatusChecks, nil
 }
 
 func (c *Client) rulesRequireUpToDate(ctx context.Context, owner, repo, branch string) (bool, error) {

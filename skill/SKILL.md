@@ -57,6 +57,7 @@ It waits for CI, performs bounded review monitoring, and returns everything in o
 when that comment exists. Without it, the monitor uses Codex’s PR body and reaction signals
 alongside thread and review activity. A pending CodeRabbit commit status also keeps the
 monitor waiting. Read the final JSON document on stdout and progress events on stderr.
+A review timeout adds `review_pending` to `blockers`.
 **Do not switch to bare `--watch`** after the first cycle if review comments still matter — `--watch` is CI-only and can miss follow-up bot comments.
 **Drop `--logs`** only on narrow re-checks where CI failure detail is definitely not needed.
 

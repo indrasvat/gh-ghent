@@ -35,6 +35,21 @@ func TestChecksIncludeCommitStatuses(t *testing.T) {
 	}
 }
 
+func TestCommitStatusesDeniedKeepsCheckRuns(t *testing.T) {
+	c, _ := newFakeClient(t, map[string]fakeResponse{
+		fbPR:     {200, `{"head":{"sha":"` + fbSHA + `"}}`},
+		fbChecks: {200, `{"total_count":1,"check_runs":[{"id":1,"name":"CI","status":"completed","conclusion":"success"}]}`},
+		fbStatus: {403, denied403},
+	})
+	checks, err := c.FetchChecks(context.Background(), "o", "r", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(checks.Checks) != 1 || checks.PassCount != 1 || !strings.Contains(checks.Fallback, "commit statuses") {
+		t.Fatalf("expected readable checks with an incomplete result, got %+v", checks)
+	}
+}
+
 func TestProbeCodexCompletion(t *testing.T) {
 	body, err := os.ReadFile("../../testdata/graphql/pr_codex_state.json")
 	if err != nil {
@@ -99,10 +114,53 @@ func TestFetchReviewsRetriesUnknownMergeState(t *testing.T) {
 	c, transport := newFakeClient(t, map[string]fakeResponse{
 		"graphql": {200, `{"data":{"repository":{"pullRequest":{"state":"OPEN","mergeable":"UNKNOWN","mergeStateStatus":"UNKNOWN","headRefOid":"head"}}}}`},
 	})
-	if _, err := c.FetchReviews(context.Background(), "o", "r", 1); err != nil {
+	if _, _, err := c.FetchPRReviews(context.Background(), "o", "r", 1); err != nil {
 		t.Fatal(err)
 	}
 	if got := len(transport.calls); got != 2 {
 		t.Fatalf("review queries = %d, want an initial query and one retry", got)
+	}
+}
+
+func TestBehindPolicyDenialPreservesReviews(t *testing.T) {
+	c, transport := newFakeClient(t, map[string]fakeResponse{
+		"graphql":                       {200, `{"data":{"repository":{"pullRequest":{"state":"OPEN","mergeable":"MERGEABLE","mergeStateStatus":"BEHIND","baseRefName":"main","headRefOid":"head","reviews":{"nodes":[{"id":"review","state":"APPROVED"}]}}}}}`},
+		"repos/o/r/rules/branches/main": {403, denied403},
+	})
+	reviews, info, err := c.FetchPRReviews(context.Background(), "o", "r", 1)
+	if err != nil || len(reviews) != 1 || !info.BasePolicyUnknown || info.MergeState != "BEHIND" {
+		t.Fatalf("got reviews %v, merge info %+v, error %v", reviews, info, err)
+	}
+	if _, err := c.FetchReviews(context.Background(), "o", "r", 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(transport.calls); got != 3 {
+		t.Fatalf("requests = %d, want 2 for status and 1 for dismiss", got)
+	}
+}
+
+func TestBehindReadsStrictBranchPolicy(t *testing.T) {
+	const behind = `{"data":{"repository":{"pullRequest":{"state":"OPEN","mergeStateStatus":"BEHIND","baseRefName":"main","headRefOid":"head"},"ref":{"branchProtectionRule":{"requiresStatusChecks":true,"requiresStrictStatusChecks":STRICT}}}}}`
+	tests := []struct {
+		name    string
+		classic string
+		rules   string
+		strict  bool
+	}{
+		{"loose", "false", "[]", false},
+		{"classic", "true", "[]", true},
+		{"ruleset", "false", `[{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":true,"required_status_checks":[{"context":"ci"}]}}]`, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, _ := newFakeClient(t, map[string]fakeResponse{
+				"graphql":                       {200, strings.Replace(behind, "STRICT", tt.classic, 1)},
+				"repos/o/r/rules/branches/main": {200, tt.rules},
+			})
+			_, info, err := c.FetchPRReviews(context.Background(), "o", "r", 1)
+			if err != nil || info.BasePolicyUnknown || info.RequiresUpToDate != tt.strict {
+				t.Fatalf("got merge info %+v, error %v, want strict=%v", info, err, tt.strict)
+			}
+		})
 	}
 }

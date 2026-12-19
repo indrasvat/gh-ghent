@@ -87,7 +87,7 @@ func (m statusModel) renderContent() string {
 }
 
 func (m statusModel) isMergeReady() bool {
-	return !m.hasErrors && len(domain.MergeBlockers(m.comments, m.checks, m.reviews, m.mergeInfo, m.solo)) == 0
+	return !m.hasErrors && len(domain.MergeBlockers(m.comments, m.checks, m.reviews, m.mergeInfo, m.reviewMonitor, m.solo)) == 0
 }
 
 // View renders the status dashboard.
