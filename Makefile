@@ -20,8 +20,16 @@ COVERAGE_DIR := coverage
 GH_EXT_DIR := $(HOME)/.local/share/gh/extensions/$(BINARY_NAME)
 
 # Tools
-GOLANGCI_LINT := golangci-lint
-GOTESTSUM := $(shell command -v gotestsum 2> /dev/null)
+override GOTOOLCHAIN := go$(shell awk '/^go /{print $$2}' go.mod)
+export GOTOOLCHAIN
+
+TOOLS_BIN := .local/bin/$(GOTOOLCHAIN)
+GOLANGCI_VERSION := v2.9.0
+GOTESTSUM_VERSION := v1.13.0
+LEFTHOOK_VERSION := v2.1.1
+GOLANGCI_LINT := $(TOOLS_BIN)/$(GOLANGCI_VERSION)/golangci-lint
+GOTESTSUM := $(TOOLS_BIN)/$(GOTESTSUM_VERSION)/gotestsum
+LEFTHOOK := $(TOOLS_BIN)/$(LEFTHOOK_VERSION)/lefthook
 
 # Colors
 COLOR_RESET := \033[0m
@@ -53,13 +61,9 @@ clean: ## Remove build artifacts
 # ─── Test ────────────────────────────────────────────────────────────────────
 
 .PHONY: test
-test: ## Run unit tests
+test: $(GOTESTSUM) ## Run unit tests
 	@printf "$(COLOR_BLUE)>> Running tests...$(COLOR_RESET)\n"
-ifdef GOTESTSUM
-	gotestsum --format pkgname-and-test-fails --format-icons hivis -- -race -shuffle=on ./...
-else
-	go test -race -shuffle=on ./...
-endif
+	"$(GOTESTSUM)" --format pkgname-and-test-fails --format-icons hivis -- -race -shuffle=on ./...
 	@printf "$(COLOR_GREEN)>> Tests passed$(COLOR_RESET)\n"
 
 .PHONY: test-race
@@ -101,19 +105,19 @@ test-all: test test-integration test-binary test-visual test-agent ## Run all te
 # ─── Lint & Format ───────────────────────────────────────────────────────────
 
 .PHONY: lint
-lint: ## Run golangci-lint
+lint: $(GOLANGCI_LINT) ## Run golangci-lint
 	@printf "$(COLOR_BLUE)>> Linting...$(COLOR_RESET)\n"
-	$(GOLANGCI_LINT) run ./...
+	"$(GOLANGCI_LINT)" run ./...
 	@printf "$(COLOR_GREEN)>> Lint passed$(COLOR_RESET)\n"
 
 .PHONY: lint-fix
-lint-fix: ## Auto-fix lint issues
-	$(GOLANGCI_LINT) run --fix ./...
+lint-fix: $(GOLANGCI_LINT) ## Auto-fix lint issues
+	"$(GOLANGCI_LINT)" run --fix ./...
 
 .PHONY: fmt
-fmt: ## Format code with gofumpt
+fmt: $(GOLANGCI_LINT) ## Format code with gofumpt
 	@printf "$(COLOR_BLUE)>> Formatting...$(COLOR_RESET)\n"
-	$(GOLANGCI_LINT) fmt ./...
+	"$(GOLANGCI_LINT)" fmt ./...
 	@printf "$(COLOR_GREEN)>> Formatted$(COLOR_RESET)\n"
 
 .PHONY: vet
@@ -135,7 +139,7 @@ verify: ## Run go mod verify
 # ─── CI ──────────────────────────────────────────────────────────────────────
 
 .PHONY: ci
-ci: lint test vet ## Full CI pipeline (lint + test + vet)
+ci: tools-pin-check lint test vet ## Full CI pipeline (lint + test + vet)
 	@printf "$(COLOR_GREEN)>> CI passed$(COLOR_RESET)\n"
 
 .PHONY: ci-fast
@@ -145,16 +149,25 @@ ci-fast: fmt vet test ## Quick CI (fmt + vet + test)
 # ─── Tools ───────────────────────────────────────────────────────────────────
 
 .PHONY: tools
-tools: ## Install development tools
-	@printf "$(COLOR_BLUE)>> Installing tools...$(COLOR_RESET)\n"
-	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.9.0
-	go install gotest.tools/gotestsum@latest
-	go install github.com/evilmartians/lefthook@latest
-	@printf "$(COLOR_GREEN)>> Tools installed$(COLOR_RESET)\n"
+tools: $(GOLANGCI_LINT) $(GOTESTSUM) $(LEFTHOOK) ## Install development tools
+
+$(GOLANGCI_LINT): TOOL := github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION)
+$(GOTESTSUM): TOOL := gotest.tools/gotestsum@$(GOTESTSUM_VERSION)
+$(LEFTHOOK): TOOL := github.com/evilmartians/lefthook/v2@$(LEFTHOOK_VERSION)
+$(GOLANGCI_LINT) $(GOTESTSUM) $(LEFTHOOK):
+	@printf 'Installing %s with %s\n' "$(TOOL)" "$(GOTOOLCHAIN)" >&2
+	@GOBIN="$(abspath $(@D))" go install "$(TOOL)" >&2
+
+.PHONY: tools-pin-check lefthook-path
+tools-pin-check:
+	bash scripts/tools-pin.test.sh
+
+lefthook-path: $(LEFTHOOK)
+	@printf '%s\n' "$(LEFTHOOK)"
 
 .PHONY: hooks
-hooks: ## Install git hooks via lefthook
-	lefthook install
+hooks: $(LEFTHOOK) ## Install git hooks via lefthook
+	"$(LEFTHOOK)" install
 
 # ─── Info ────────────────────────────────────────────────────────────────────
 

@@ -1,6 +1,8 @@
 # lefthook.yml - Git hooks configuration
 # Runs full CI on pre-push only (not pre-commit for speed)
 
+rc: scripts/lefthook-env.sh
+
 pre-push:
   commands:
     ci:
