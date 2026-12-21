@@ -26,7 +26,7 @@ export GOTOOLCHAIN
 TOOLS_BIN := .local/bin/$(GOTOOLCHAIN)
 GOLANGCI_VERSION := v2.9.0
 GOTESTSUM_VERSION := v1.13.0
-LEFTHOOK_VERSION := v1.13.6
+LEFTHOOK_VERSION := v2.1.1
 GOLANGCI_LINT := $(TOOLS_BIN)/$(GOLANGCI_VERSION)/golangci-lint
 GOTESTSUM := $(TOOLS_BIN)/$(GOTESTSUM_VERSION)/gotestsum
 LEFTHOOK := $(TOOLS_BIN)/$(LEFTHOOK_VERSION)/lefthook
@@ -153,7 +153,7 @@ tools: $(GOLANGCI_LINT) $(GOTESTSUM) $(LEFTHOOK) ## Install development tools
 
 $(GOLANGCI_LINT): TOOL := github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION)
 $(GOTESTSUM): TOOL := gotest.tools/gotestsum@$(GOTESTSUM_VERSION)
-$(LEFTHOOK): TOOL := github.com/evilmartians/lefthook@$(LEFTHOOK_VERSION)
+$(LEFTHOOK): TOOL := github.com/evilmartians/lefthook/v2@$(LEFTHOOK_VERSION)
 $(GOLANGCI_LINT) $(GOTESTSUM) $(LEFTHOOK):
 	@printf 'Installing %s with %s\n' "$(TOOL)" "$(GOTOOLCHAIN)" >&2
 	@GOBIN="$(abspath $(@D))" go install "$(TOOL)" >&2

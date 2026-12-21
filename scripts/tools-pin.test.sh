@@ -5,16 +5,16 @@ cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export TOOL_PIN_LOG="$tmp/tools.log"
-export EXPECTED_GO
-EXPECTED_GO="go$(awk '/^go /{print $2}' go.mod)"
 : >"$TOOL_PIN_LOG"
 mkdir -p "$tmp/path" "$tmp/project"
 cp "${1:-.}/Makefile" "${1:-.}/go.mod" "$tmp/project/"
+export EXPECTED_GO
+EXPECTED_GO="go$(awk '/^go /{print $2}' "$tmp/project/go.mod")"
 
 for entry in golangci-lint:GOLANGCI gotestsum:GOTESTSUM lefthook:LEFTHOOK; do
   tool=${entry%:*}
   variable=${entry#*:}_VERSION
-  version=$(awk -v key="$variable" '$1 == key && $2 == ":=" {print $3}' Makefile)
+  version=$(awk -v key="$variable" '$1 == key && $2 == ":=" {print $3}' "$tmp/project/Makefile")
   bin="$tmp/project/.local/bin/$EXPECTED_GO/$version"
   mkdir -p "$bin"
   # shellcheck disable=SC2016 # variables expand when the stub runs
