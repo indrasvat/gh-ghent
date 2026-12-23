@@ -162,7 +162,7 @@ echo "Acknowledged" | gh ghent reply --pr 42 --thread PRRT_abc123 --body-file -
 | `--body-file` | Read reply body from file (`-` for stdin) |
 | `--resolve` | Resolve the thread after posting the reply |
 
-Exit codes: `0` = reply posted, `1` = thread not found or closed to you, `2` = error, `4` = reply posted but resolve failed.
+Exit codes: `0` = reply posted, `1` = not posted (thread not found, or closed to you) unless the message says `reply posted`, `2` = error, `4` = reply posted but resolve failed.
 
 After a server error or a timeout ghent does not send the reply again, because it may already be there; the error gives a command that checks. GitHub also refuses replies while your account has an unsubmitted review on the PR.
 

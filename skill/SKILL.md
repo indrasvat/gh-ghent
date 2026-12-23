@@ -210,7 +210,8 @@ There is no need to check again. The number of comments in a thread makes no dif
 | 2 `unsubmitted (pending) review` | no | Stop and tell the user. The review may hold their drafts, so never submit or delete it unasked |
 | 2 `Rate limit exceeded. Resets at ...` | no | Run the same command after that time |
 | 2 `GitHub denied the request (403: ...)` | no | Stop: the token lacks a permission |
-| 2 `may have been posted` | unknown | Run the command in the message (without `gh`: `gh-ghent comments`). Not there: reply again. There, and you used `--resolve`: run the `resolve` command above |
+| 2 `may have been posted` | unknown | Run the command in the message (without `gh`: `gh-ghent comments`, but if the thread is not listed it is resolved: do not reply again, report it). Reply not there: reply again. There, and you used `--resolve`: run the `resolve` command above |
+| 1 `reply posted` | yes | Never reply again: only the printing failed |
 | 4 `resolve failed` | yes | Run the `resolve` command above; never reply again |
 
 After answering, run the `status --await-review` command again.
@@ -243,7 +244,7 @@ Default for agents: start with `status`, not `comments` or `checks`.
 | `comments` | no unresolved | has unresolved | error | — | — |
 | `checks` | all pass | failure | error | pending | — |
 | `resolve` | all success | partial failure | total failure | — | — |
-| `reply` | posted | not posted: no such thread, or cannot reply | not posted, or unclear (read the message) | — | posted, resolve failed |
+| `reply` | posted | not posted: no such thread, or cannot reply (unless it says `reply posted`) | not posted, or unclear (read the message) | — | posted, resolve failed |
 | `dismiss` | all dismissed / no-op / dry-run success | partial dismissal failure | total dismissal failure | — | — |
 
 Otherwise exit 2 = auth failure, rate limit, or resource not found.
