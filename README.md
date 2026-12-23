@@ -299,7 +299,7 @@ STATUS=$(gh ghent status --pr 42 --await-review --logs --format json --no-tui)
 echo "$STATUS" | jq '.checks.checks[] | select(.conclusion=="failure") | {name, log_excerpt, annotations}'
 
 # 3. Read unresolved review threads
-echo "$STATUS" | jq '.comments.threads[] | {id, path, line, body: .comments[0].body}'
+echo "$STATUS" | jq '.comments.threads[]? | {id, path, line, body: .comments[0].body}'
 
 # 4. Fix code, push, then answer and resolve each thread
 gh ghent reply --pr 42 --thread PRRT_abc123 --body "Fixed in abc1234" --resolve --format json

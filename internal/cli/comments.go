@@ -36,7 +36,7 @@ a message on stderr and nothing on stdout.`,
   gh ghent comments --pr 42 --format json --no-tui
 
   # What to answer: thread ID, place, question and latest comment
-  gh ghent comments --pr 42 --format json --no-tui | jq '.threads[] | {id, path, line, first: .comments[0].body, last_author: .comments[-1].author, last: .comments[-1].body, draft: .comments[-1].is_pending}'
+  gh ghent comments --pr 42 --format json --no-tui | jq '.threads[]? | {id, path, line, first: .comments[0].body, last_author: .comments[-1].author, last: .comments[-1].body, draft: .comments[-1].is_pending}'
 
   # Only bot-originated threads (for bot sweep workflow)
   gh ghent comments --pr 42 --bots-only --unanswered --format json

@@ -174,7 +174,7 @@ Bare `--watch` is only for CI-only waiting when review state is irrelevant.
 **1. Find the open threads.** `status` already returned them in `comments.threads[]`. Otherwise:
 
 ```bash
-gh ghent comments --pr <N> --format json --no-tui | jq '.threads[] | {id, path, line, first: .comments[0].body, last_author: .comments[-1].author, last: .comments[-1].body, draft: .comments[-1].is_pending}'
+gh ghent comments --pr <N> --format json --no-tui | jq '.threads[]? | {id, path, line, first: .comments[0].body, last_author: .comments[-1].author, last: .comments[-1].body, draft: .comments[-1].is_pending}'
 ```
 
 `id` (`PRRT_...`) is what `--thread` takes, never a `PRRC_...` id, a number or a URL.

@@ -44,7 +44,7 @@ Key fields to extract:
 ```bash
 # Get file:line and first comment body for each thread
 gh ghent comments -R indrasvat/tbgs --pr 1 --format json --no-tui | \
-  jq -r '.threads[] | "Thread: \(.id)\n  File: \(.path):\(.line)\n  Comment: \(.comments[0].body[0:150])...\n"'
+  jq -r '.threads[]? | "Thread: \(.id)\n  File: \(.path):\(.line)\n  Comment: \(.comments[0].body[0:150])...\n"'
 ```
 
 Output:
@@ -62,7 +62,7 @@ Thread: PRRT_kwDOQQ76Ts5iIWqx
 
 ```bash
 # Save thread IDs for later resolve/reply
-THREAD_IDS=$(gh ghent comments -R indrasvat/tbgs --pr 1 --format json --no-tui | jq -r '.threads[].id')
+THREAD_IDS=$(gh ghent comments -R indrasvat/tbgs --pr 1 --format json --no-tui | jq -r '.threads[]?.id')
 echo "$THREAD_IDS"
 ```
 

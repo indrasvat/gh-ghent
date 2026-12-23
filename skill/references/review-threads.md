@@ -24,7 +24,7 @@ From a comment URL (`...#discussion_r5029361481`) to its thread:
 
 ```bash
 gh ghent comments --pr <N> --format json --no-tui \
-  | jq -r '.threads[] | select(any(.comments[]; .database_id == 5029361481)) | .id'
+  | jq -r '.threads[]? | select(any(.comments[]; .database_id == 5029361481)) | .id'
 ```
 
 `comments` leaves out resolved threads. To list those, preview an unresolve:

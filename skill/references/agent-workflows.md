@@ -18,7 +18,7 @@ if [ "$COUNT" -eq 0 ]; then
 fi
 
 # Step 3: Extract file:line and comment body for each thread
-echo "$THREADS" | jq -r '.threads[] | "\(.path):\(.line) — \(.comments[0].body[0:200])"'
+echo "$THREADS" | jq -r '.threads[]? | "\(.path):\(.line) — \(.comments[0].body[0:200])"'
 
 # Step 4: Fix each file (agent reads file, applies fix)
 # ... your code changes here ...
@@ -36,7 +36,7 @@ GROUPED=$(gh ghent comments --pr 42 --group-by file --format json --no-tui)
 # Process one file at a time
 echo "$GROUPED" | jq -r '.groups[] | .key' | while read FILE; do
   echo "=== Fixing: $FILE ==="
-  echo "$GROUPED" | jq -r --arg f "$FILE" '.groups[] | select(.key == $f) | .threads[] | "  Line \(.line): \(.comments[0].body[0:100])"'
+  echo "$GROUPED" | jq -r --arg f "$FILE" '.groups[] | select(.key == $f) | .threads[]? | "  Line \(.line): \(.comments[0].body[0:100])"'
   # ... apply all fixes to this file, then move to next ...
 done
 ```
@@ -86,7 +86,7 @@ STATUS=$(gh ghent status --pr $PR --await-review --solo --logs --format json --n
 echo "$STATUS" | jq '.checks.checks[] | select(.log_excerpt) | {name, annotations, log_excerpt}'
 
 # Step 3: Inspect unanswered review threads if present
-echo "$STATUS" | jq '.comments.threads[] | {id, path, line, author: .comments[0].author, body: .comments[0].body}'
+echo "$STATUS" | jq '.comments.threads[]? | {id, path, line, author: .comments[0].author, body: .comments[0].body}'
 
 # Step 4: Push fixes, then run the same command again
 STATUS=$(gh ghent status --pr $PR --await-review --solo --logs --format json --no-tui)
