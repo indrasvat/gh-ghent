@@ -2,6 +2,7 @@ package github
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -188,5 +189,55 @@ func TestEmptyThreads(t *testing.T) {
 	}
 	if len(result.Threads) != 0 {
 		t.Errorf("len(Threads) = %d, want 0", len(result.Threads))
+	}
+}
+
+func TestFetchThreads_CommentsPastTheFirstPage(t *testing.T) {
+	page := func(n int, hasNext bool) string {
+		return fmt.Sprintf(`{"nodes":[{"id":"PRRC_%d","fullDatabaseId":"%d","createdAt":"2026-12-23T07:0%d:00Z"}],
+			"pageInfo":{"hasNextPage":%t,"endCursor":"c%d"}}`, n, n, n, hasNext, n)
+	}
+	c, f := newFakeClient(t, nil)
+	f.graphQLReplies = []fakeResponse{
+		{200, `{"data":{"repository":{"pullRequest":{"reviewThreads":{"totalCount":2,"nodes":[
+			{"id":"PRRT_done","isResolved":true,"comments":` + page(1, true) + `},
+			{"id":"PRRT_long","isResolved":false,"comments":` + page(1, true) + `}]}}}}}`},
+		{200, `{"data":{"node":{"comments":` + page(2, true) + `}}}`},
+		{200, `{"data":{"node":{"comments":` + page(3, false) + `}}}`},
+	}
+	got, err := c.FetchThreads(t.Context(), "o", "r", 42)
+	if err != nil {
+		t.Fatalf("FetchThreads: %v", err)
+	}
+	var ids []int64
+	for _, comment := range got.Threads[0].Comments {
+		ids = append(ids, comment.DatabaseID)
+	}
+	if diff := cmp.Diff([]int64{1, 2, 3}, ids); diff != "" {
+		t.Errorf("comments (-want +got):\n%s", diff)
+	}
+	if len(f.calls) != 3 {
+		t.Errorf("%d requests, want 3: the resolved thread is not shown, so its other pages are not fetched", len(f.calls))
+	}
+}
+
+// A draft in the viewer's unsubmitted review is visible only to the viewer,
+// so it does not answer the thread.
+func TestMapThreads_PendingReplyIsNotAnAnswer(t *testing.T) {
+	var node threadNode
+	if err := json.Unmarshal([]byte(`{"id":"PRRT_1","comments":{"nodes":[
+		{"id":"PRRC_1","state":"SUBMITTED","createdAt":"2026-12-23T07:00:00Z"},
+		{"id":"PRRC_2","state":"PENDING","createdAt":"2026-12-23T07:01:00Z"}]}}`), &node); err != nil {
+		t.Fatal(err)
+	}
+	got, err := mapThreadsToResult(42, 1, []threadNode{node})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.UnansweredCount != 1 {
+		t.Errorf("UnansweredCount = %d, want 1", got.UnansweredCount)
+	}
+	if c := got.Threads[0].Comments; c[0].IsPending || !c[1].IsPending {
+		t.Errorf("IsPending = %v, %v; want false, true", c[0].IsPending, c[1].IsPending)
 	}
 }

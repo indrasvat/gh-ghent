@@ -26,7 +26,12 @@ every unresolved thread in bulk. Use --file and --author to batch
 resolve threads matching a glob pattern or author login.
 Add --unresolve to reverse the operation.
 
-Use --dry-run to preview what would be resolved without executing.
+Resolving posts no comment. To answer a thread and resolve it, use
+"gh ghent reply --resolve".
+
+Use --dry-run to preview what would be resolved without executing. To list
+resolved threads, which "gh ghent comments" leaves out, use
+--all --unresolve --dry-run.
 
 Requires write permission on the repository. Respects per-thread
 viewerCanResolve / viewerCanUnresolve permissions from GitHub.
@@ -45,10 +50,10 @@ Exit codes: 0 = all success, 1 = partial failure, 2 = total failure.`,
   gh ghent resolve --pr 42 --author reviewer1
 
   # Combined filters (intersection)
-  gh ghent resolve --pr 42 --file "*.go" --author reviewer1
+  gh ghent resolve --pr 42 --file "internal/api/*.go" --author reviewer1
 
   # Dry run: preview without resolving
-  gh ghent resolve --pr 42 --file "*.go" --dry-run
+  gh ghent resolve --pr 42 --file "internal/api/*.go" --dry-run
 
   # Unresolve a thread (reopen for discussion)
   gh ghent resolve --pr 42 --thread PRRT_abc123 --unresolve
@@ -58,10 +63,10 @@ Exit codes: 0 = all success, 1 = partial failure, 2 = total failure.`,
 		RunE: runResolve,
 	}
 
-	cmd.Flags().String("thread", "", "thread ID to resolve (PRRT_... node ID)")
+	cmd.Flags().String("thread", "", "thread ID to resolve: threads[].id from \"gh ghent comments\" (PRRT_...)")
 	cmd.Flags().Bool("all", false, "resolve all unresolved threads in the PR")
 	cmd.Flags().Bool("unresolve", false, "unresolve instead of resolve")
-	cmd.Flags().String("file", "", "resolve threads in files matching glob (e.g., 'internal/api/*.go')")
+	cmd.Flags().String("file", "", "resolve threads in files matching glob; * does not cross / (e.g., 'internal/api/*.go')")
 	cmd.Flags().String("author", "", "resolve threads started by a specific author")
 	cmd.Flags().Bool("dry-run", false, "show what would be resolved without executing")
 

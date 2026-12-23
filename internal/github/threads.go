@@ -9,6 +9,25 @@ import (
 	"github.com/indrasvat/gh-ghent/internal/domain"
 )
 
+// commentPage selects one page of a thread's comments.
+const commentPage = `
+            nodes {
+              id
+              fullDatabaseId
+              state
+              body
+              author { __typename login }
+              path
+              diffHunk
+              createdAt
+              url
+            }
+            pageInfo {
+              hasNextPage
+              endCursor
+            }
+`
+
 // reviewThreadsQuery is the GraphQL query for fetching PR review threads.
 const reviewThreadsQuery = `
 query($owner: String!, $repo: String!, $pr: Int!, $cursor: String) {
@@ -26,24 +45,24 @@ query($owner: String!, $repo: String!, $pr: Int!, $cursor: String) {
           viewerCanResolve
           viewerCanUnresolve
           viewerCanReply
-          comments(first: 50) {
-            nodes {
-              id
-              databaseId
-              body
-              author { __typename login }
-              path
-              diffHunk
-              createdAt
-              url
-            }
-          }
+          comments(first: 50) {` + commentPage + `}
         }
         pageInfo {
           hasNextPage
           endCursor
         }
       }
+    }
+  }
+}
+`
+
+// threadCommentsQuery fetches a later page of one thread's comments.
+const threadCommentsQuery = `
+query($threadId: ID!, $cursor: String!) {
+  node(id: $threadId) {
+    ... on PullRequestReviewThread {
+      comments(first: 100, after: $cursor) {` + commentPage + `}
     }
   }
 }
@@ -65,23 +84,30 @@ type threadsResponse struct {
 }
 
 type threadNode struct {
-	ID                 string `json:"id"`
-	IsResolved         bool   `json:"isResolved"`
-	IsOutdated         bool   `json:"isOutdated"`
-	Path               string `json:"path"`
-	Line               int    `json:"line"`
-	StartLine          int    `json:"startLine"`
-	ViewerCanResolve   bool   `json:"viewerCanResolve"`
-	ViewerCanUnresolve bool   `json:"viewerCanUnresolve"`
-	ViewerCanReply     bool   `json:"viewerCanReply"`
-	Comments           struct {
-		Nodes []commentNode `json:"nodes"`
-	} `json:"comments"`
+	ID                 string            `json:"id"`
+	IsResolved         bool              `json:"isResolved"`
+	IsOutdated         bool              `json:"isOutdated"`
+	Path               string            `json:"path"`
+	Line               int               `json:"line"`
+	StartLine          int               `json:"startLine"`
+	ViewerCanResolve   bool              `json:"viewerCanResolve"`
+	ViewerCanUnresolve bool              `json:"viewerCanUnresolve"`
+	ViewerCanReply     bool              `json:"viewerCanReply"`
+	Comments           commentConnection `json:"comments"`
+}
+
+type commentConnection struct {
+	Nodes    []commentNode `json:"nodes"`
+	PageInfo struct {
+		HasNextPage bool   `json:"hasNextPage"`
+		EndCursor   string `json:"endCursor"`
+	} `json:"pageInfo"`
 }
 
 type commentNode struct {
 	ID         string `json:"id"`
-	DatabaseID int64  `json:"databaseId"`
+	DatabaseID int64  `json:"fullDatabaseId,string"`
+	State      string `json:"state"`
 	Body       string `json:"body"`
 	Author     struct {
 		TypeName string `json:"__typename"`
@@ -147,6 +173,9 @@ func (c *Client) FetchThreads(ctx context.Context, owner, repo string, pr int) (
 	slog.Debug("fetched review threads", "owner", owner, "repo", repo, "pr", pr,
 		"total", totalCount, "fetched", len(allNodes), "duration", time.Since(start))
 
+	if err := c.fetchRemainingComments(ctx, allNodes, false); err != nil {
+		return nil, err
+	}
 	return mapThreadsToResult(pr, totalCount, allNodes)
 }
 
@@ -200,7 +229,38 @@ func (c *Client) FetchResolvedThreads(ctx context.Context, owner, repo string, p
 	slog.Debug("fetched resolved threads", "owner", owner, "repo", repo, "pr", pr,
 		"total", totalCount, "fetched", len(allNodes), "duration", time.Since(start))
 
+	if err := c.fetchRemainingComments(ctx, allNodes, true); err != nil {
+		return nil, err
+	}
 	return mapThreadsWithFilter(pr, totalCount, allNodes, true)
+}
+
+// fetchRemainingComments completes, in place, the threads whose comments did
+// not fit in the first page. Only threads with the wanted resolved state are
+// completed, because the others are dropped from the result.
+func (c *Client) fetchRemainingComments(ctx context.Context, threads []threadNode, resolved bool) error {
+	for i := range threads {
+		if threads[i].IsResolved != resolved {
+			continue
+		}
+		comments := &threads[i].Comments
+		for comments.PageInfo.HasNextPage {
+			vars := map[string]interface{}{"threadId": threads[i].ID, "cursor": comments.PageInfo.EndCursor}
+			var resp struct {
+				Node struct {
+					Comments commentConnection `json:"comments"`
+				} `json:"node"`
+			}
+			if err := doWithRetry(func() error {
+				return c.gql.DoWithContext(ctx, threadCommentsQuery, vars, &resp)
+			}); err != nil {
+				return fmt.Errorf("fetch comments of thread %s: %w", threads[i].ID, classifyError(err))
+			}
+			comments.Nodes = append(comments.Nodes, resp.Node.Comments.Nodes...)
+			comments.PageInfo = resp.Node.Comments.PageInfo
+		}
+	}
+	return nil
 }
 
 // mapThreadsToResult converts GraphQL thread nodes to a domain CommentsResult,
@@ -277,6 +337,7 @@ func mapComments(nodes []commentNode) ([]domain.Comment, error) {
 		comments = append(comments, domain.Comment{
 			ID:         cn.ID,
 			DatabaseID: cn.DatabaseID,
+			IsPending:  cn.State == "PENDING",
 			Author:     cn.Author.Login,
 			IsBot:      domain.IsBot(cn.Author.TypeName, cn.Author.Login),
 			Body:       cn.Body,

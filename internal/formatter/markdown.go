@@ -28,11 +28,14 @@ func (f *MarkdownFormatter) FormatComments(w io.Writer, result *domain.CommentsR
 		fmt.Fprintf(w, "## %s:%d\n\n", t.Path, t.Line)
 
 		for _, c := range t.Comments {
-			botBadge := ""
+			badge := ""
 			if c.IsBot {
-				botBadge = " [bot]"
+				badge = " [bot]"
 			}
-			fmt.Fprintf(w, "**@%s%s** — %s\n\n", c.Author, botBadge, c.CreatedAt.Format("2006-01-02 15:04"))
+			if c.IsPending {
+				badge += " [pending, not published]"
+			}
+			fmt.Fprintf(w, "**@%s%s** — %s\n\n", c.Author, badge, c.CreatedAt.Format("2006-01-02 15:04"))
 			fmt.Fprintf(w, "> %s\n", c.Body)
 
 			if c.DiffHunk != "" {
@@ -56,11 +59,14 @@ func (f *MarkdownFormatter) FormatGroupedComments(w io.Writer, result *domain.Gr
 		for _, t := range g.Threads {
 			fmt.Fprintf(w, "### %s:%d\n\n", t.Path, t.Line)
 			for _, c := range t.Comments {
-				botBadge := ""
+				badge := ""
 				if c.IsBot {
-					botBadge = " [bot]"
+					badge = " [bot]"
 				}
-				fmt.Fprintf(w, "**@%s%s** — %s\n\n", c.Author, botBadge, c.CreatedAt.Format("2006-01-02 15:04"))
+				if c.IsPending {
+					badge += " [pending, not published]"
+				}
+				fmt.Fprintf(w, "**@%s%s** — %s\n\n", c.Author, badge, c.CreatedAt.Format("2006-01-02 15:04"))
 				fmt.Fprintf(w, "> %s\n", c.Body)
 				if c.DiffHunk != "" {
 					fmt.Fprintf(w, "\n<details>\n<summary>Diff</summary>\n\n```diff\n%s\n```\n\n</details>\n", c.DiffHunk)

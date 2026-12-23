@@ -25,7 +25,7 @@ query($owner: String!, $repo: String!, $pr: Int!, $after: String) {
       reviews(first: 100, after: $after) {
         nodes {
           id
-          databaseId
+          fullDatabaseId
           author {
             login
             __typename
@@ -70,7 +70,7 @@ type reviewsResponse struct {
 
 type reviewNode struct {
 	ID         string `json:"id"`
-	DatabaseID int64  `json:"databaseId"`
+	DatabaseID int64  `json:"fullDatabaseId,string"`
 	Author     struct {
 		Login    string `json:"login"`
 		TypeName string `json:"__typename"`

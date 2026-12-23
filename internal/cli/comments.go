@@ -23,12 +23,19 @@ In TTY mode, launches an interactive TUI with thread navigation,
 diff hunks, and expandable comment chains. In pipe mode, outputs
 structured data with thread IDs, file paths, and comment bodies.
 
-Exit codes: 0 = no unresolved threads, 1 = has unresolved threads.`,
+threads[].id (PRRT_...) is what "reply --thread" and "resolve --thread" take.
+comments[] is the whole thread, oldest first. Resolved threads are left out.
+
+Exit codes: 0 = no unresolved threads, 1 = has unresolved threads (not an
+error), 2 = error.`,
 		Example: `  # Interactive TUI
   gh ghent comments --pr 42
 
   # JSON for agents (thread IDs, file:line, bodies)
   gh ghent comments --pr 42 --format json --no-tui
+
+  # What to answer: thread ID, place, question and latest comment
+  gh ghent comments --pr 42 --format json --no-tui | jq '.threads[] | {id, path, line, first: .comments[0].body, last: .comments[-1].body}'
 
   # Only bot-originated threads (for bot sweep workflow)
   gh ghent comments --pr 42 --bots-only --unanswered --format json

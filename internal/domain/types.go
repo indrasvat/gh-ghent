@@ -20,7 +20,8 @@ type ReviewThread struct {
 // Comment represents a single comment within a review thread.
 type Comment struct {
 	ID         string    `json:"id"`
-	DatabaseID int64     `json:"database_id"` // needed by REST reply endpoint
+	DatabaseID int64     `json:"database_id"`
+	IsPending  bool      `json:"is_pending,omitempty"` // in the viewer's unsubmitted review, so only the viewer sees it
 	Author     string    `json:"author"`
 	IsBot      bool      `json:"is_bot"`
 	Body       string    `json:"body"`
@@ -35,9 +36,16 @@ func (t ReviewThread) IsBotOriginated() bool {
 	return len(t.Comments) > 0 && t.Comments[0].IsBot
 }
 
-// IsUnanswered reports whether the thread has no replies (only the initial comment).
+// IsUnanswered reports whether the thread has no published replies (only the
+// initial comment).
 func (t ReviewThread) IsUnanswered() bool {
-	return len(t.Comments) <= 1
+	published := 0
+	for _, c := range t.Comments {
+		if !c.IsPending {
+			published++
+		}
+	}
+	return published <= 1
 }
 
 // CommentsResult wraps the result of fetching review threads.

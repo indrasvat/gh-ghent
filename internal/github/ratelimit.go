@@ -44,9 +44,14 @@ func parseRateLimitHeaders(h http.Header) *RateLimitInfo {
 }
 
 // parseResetFromHeaders extracts the rate limit reset time from headers.
+// Retry-After wins: secondary limits send it, and X-RateLimit-Reset is then
+// about the primary limit, which can be an hour away.
 func parseResetFromHeaders(h http.Header) time.Time {
 	if h == nil {
 		return time.Time{}
+	}
+	if v, err := strconv.Atoi(h.Get("Retry-After")); err == nil {
+		return time.Now().Add(time.Duration(v) * time.Second)
 	}
 	if v, err := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64); err == nil {
 		return time.Unix(v, 0)

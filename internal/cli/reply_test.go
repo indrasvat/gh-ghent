@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -16,6 +17,22 @@ func newTestReplyCmd() *cobra.Command {
 	cmd.Flags().String("body", "", "reply body text")
 	cmd.Flags().String("body-file", "", "read reply body from file")
 	return cmd
+}
+
+// A bad --format must fail before the reply is posted: an agent that retries
+// after the error would post it twice. The client is nil here, so reaching it
+// would panic.
+func TestReply_BadFormatFailsBeforePosting(t *testing.T) {
+	old := Flags
+	t.Cleanup(func() { Flags = old })
+	Flags.Repo, Flags.PR, Flags.Format = "o/r", 42, "yaml"
+
+	cmd := newReplyCmd()
+	cmd.SetArgs([]string{"--thread", "PRRT_1", "--body", "done"})
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "yaml") {
+		t.Errorf("err = %v, want it to reject the format", err)
+	}
 }
 
 func TestResolveBody_InlineBody(t *testing.T) {

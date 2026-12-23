@@ -18,28 +18,35 @@ func newReplyCmd() *cobra.Command {
 		Short:       "Reply to a review thread",
 		Long: `Reply to a specific review thread on a pull request.
 
-Post a comment in an existing review thread. Designed primarily for
-AI agent use — accepts body text inline or from a file/stdin.
-Supports markdown in the reply body.
+--thread takes a thread ID (PRRT_...): threads[].id from "gh ghent comments".
+Give the body inline (--body) or, for several lines or any quotes, backticks
+or $, from a file or stdin (--body-file). Markdown works in both.
 
-With --resolve, also resolves the thread after posting the reply.
-If the thread is already resolved, this is treated as success.
+A reply leaves the thread open. Add --resolve to also resolve it. Resolved and
+outdated threads can be answered too; a reply does not reopen them.
 
-Exit codes: 0 = success, 1 = thread not found, 2 = error, 4 = reply posted but resolve failed.`,
+If it fails:
+  exit 1  not posted: thread not found, or you cannot reply to it
+  exit 2  not posted, unless the error says "may have been posted". Then run
+          the command it gives, and reply again only if the reply is not there
+  exit 4  posted, but not resolved: run "gh ghent resolve", do not reply again
+
+GitHub refuses every reply while your account has a pending (unsubmitted)
+review on the PR. It may hold someone's draft comments: ask before you submit
+or discard it.`,
 		Example: `  # Reply inline
   gh ghent reply --pr 42 --thread PRRT_abc123 --body "Fixed in latest commit"
 
   # Reply and resolve in one step (bot sweep workflow)
   gh ghent reply --pr 42 --thread PRRT_abc123 --body "Fixed" --resolve
 
-  # Reply from file
-  gh ghent reply --pr 42 --thread PRRT_abc123 --body-file response.md
+  # Several lines, quotes or backticks: from stdin, with 'EOF' quoted
+  gh ghent reply --pr 42 --thread PRRT_abc123 --body-file - <<'EOF'
+  Fixed in abc1234: "not found" is now an error.
+  EOF
 
-  # Reply from stdin (pipe-friendly)
-  echo "Acknowledged, will fix" | gh ghent reply --pr 42 --thread PRRT_abc123 --body-file -
-
-  # JSON confirmation
-  gh ghent reply --pr 42 --thread PRRT_abc123 --body "Done" --format json`,
+  # From a file
+  gh ghent reply --pr 42 --thread PRRT_abc123 --body-file response.md`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			threadID, err := cmd.Flags().GetString("thread")
 			if err != nil {
@@ -56,18 +63,24 @@ Exit codes: 0 = success, 1 = thread not found, 2 = error, 4 = reply posted but r
 				return err
 			}
 
+			// Before posting, so that a bad --format cannot fail after the reply is up.
+			f, err := formatter.New(Flags.Format)
+			if err != nil {
+				return err
+			}
+
 			ctx := cmd.Context()
 			client := GitHubClient()
 
 			result, err := client.ReplyToThread(ctx, owner, repo, Flags.PR, threadID, body)
 			if err != nil {
+				msg, _ := FormatError(err)
+				fmt.Fprintf(os.Stderr, "Error: %s\n", msg)
 				// Exit code 1 for thread not found / can't reply
 				if strings.Contains(err.Error(), "not found") || strings.Contains(err.Error(), "cannot reply") {
-					fmt.Fprintf(os.Stderr, "Error: %s\n", err)
 					os.Exit(1)
 				}
 				// Exit code 2 for other errors
-				fmt.Fprintf(os.Stderr, "Error: %s\n", err)
 				os.Exit(2)
 			}
 
@@ -80,20 +93,11 @@ Exit codes: 0 = success, 1 = thread not found, 2 = error, 4 = reply posted but r
 				if resolveErr != nil {
 					// Partial success: reply posted, resolve failed.
 					result.ResolveError = resolveErr.Error()
-					f, fmtErr := formatter.New(Flags.Format)
-					if fmtErr != nil {
-						return fmtErr
-					}
 					_ = f.FormatReply(os.Stdout, result)
-					fmt.Fprintf(os.Stderr, "Warning: reply posted but resolve failed: %s\n", resolveErr)
+					fmt.Fprintf(os.Stderr, "Warning: reply posted but resolve failed: %s\nDo not reply again. Retry only the resolve: gh ghent resolve --pr %d --thread %s\n", resolveErr, Flags.PR, threadID)
 					os.Exit(4)
 				}
 				result.Resolved = resolveResult
-			}
-
-			f, err := formatter.New(Flags.Format)
-			if err != nil {
-				return err
 			}
 
 			if err := f.FormatReply(os.Stdout, result); err != nil {
@@ -104,7 +108,7 @@ Exit codes: 0 = success, 1 = thread not found, 2 = error, 4 = reply posted but r
 		},
 	}
 
-	cmd.Flags().String("thread", "", "thread ID to reply to (PRRT_... node ID)")
+	cmd.Flags().String("thread", "", "thread ID to reply to: threads[].id from \"gh ghent comments\" (PRRT_...)")
 	cmd.Flags().String("body", "", "reply body text (supports markdown)")
 	cmd.Flags().String("body-file", "", "read reply body from file (use '-' for stdin)")
 	cmd.Flags().Bool("resolve", false, "resolve the thread after posting the reply")
