@@ -42,43 +42,10 @@ gh ghent resolve --pr <N> --all --unresolve --dry-run --format json --no-tui
 - A comment on a whole file has `line: 1`.
 - `is_pending: true` marks a draft in your own account's unsubmitted review.
   Nobody else can see it, and it does not count as an answer.
-- Exit 1 means there are open threads. It is not a failure.
-
-## Reply output
-
-`gh ghent reply ... --resolve --format json --no-tui` prints:
-
-```json
-{
-  "thread_id": "PRRT_kwDORV5Cec7H_LEG",
-  "comment_id": 5029364380,
-  "url": "https://github.com/OWNER/REPO/pull/31#discussion_r5029364380",
-  "body": "Fixed in abc1234.",
-  "created_at": "2026-12-23T07:47:52Z",
-  "resolved": {
-    "thread_id": "PRRT_kwDORV5Cec7H_LEG",
-    "path": "testdata/issue-30.txt",
-    "line": 2,
-    "is_resolved": true,
-    "action": "resolved"
-  }
-}
-```
-
-Without `--resolve` there is no `resolved`. On exit 4 there is a `resolve_error`
-string in its place.
 
 ## When a reply fails
 
-| Exit | Message | Posted? | Do |
-|------|---------|---------|----|
-| 1 | `thread PRRT_... not found on PR #N` | no | Check the id and `--pr` |
-| 1 | `you cannot reply to thread ...` | no | Stop: the conversation is locked, or the token cannot write |
-| 2 | `not posted: this account has an unsubmitted (pending) review` | no | Stop and ask, see below |
-| 2 | `Rate limit exceeded. Resets at 8:12AM.` | no | Run the same command after that time |
-| 2 | `GitHub denied the request (403: ...)` | no | Stop: the token lacks a permission |
-| 2 | `the reply may have been posted` | unknown | Run the `gh api` command in the message. Reply again only if your text is not listed |
-| 4 | `reply posted but resolve failed` | yes | Run the `resolve` command in the message. Never reply again |
+The table in [the skill](../SKILL.md#answer-review-threads) says what each failure means and what to do.
 
 ghent never re-sends a reply by itself after a server error or a timeout.
 v0.13.0 and older do, and can post it twice.

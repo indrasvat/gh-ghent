@@ -173,7 +173,7 @@ func (c *Client) FetchThreads(ctx context.Context, owner, repo string, pr int) (
 	slog.Debug("fetched review threads", "owner", owner, "repo", repo, "pr", pr,
 		"total", totalCount, "fetched", len(allNodes), "duration", time.Since(start))
 
-	if err := c.fetchRemainingComments(ctx, allNodes, false); err != nil {
+	if err := c.fetchRemainingComments(ctx, allNodes); err != nil {
 		return nil, err
 	}
 	return mapThreadsToResult(pr, totalCount, allNodes)
@@ -229,18 +229,15 @@ func (c *Client) FetchResolvedThreads(ctx context.Context, owner, repo string, p
 	slog.Debug("fetched resolved threads", "owner", owner, "repo", repo, "pr", pr,
 		"total", totalCount, "fetched", len(allNodes), "duration", time.Since(start))
 
-	if err := c.fetchRemainingComments(ctx, allNodes, true); err != nil {
-		return nil, err
-	}
 	return mapThreadsWithFilter(pr, totalCount, allNodes, true)
 }
 
 // fetchRemainingComments completes, in place, the threads whose comments did
-// not fit in the first page. Only threads with the wanted resolved state are
-// completed, because the others are dropped from the result.
-func (c *Client) fetchRemainingComments(ctx context.Context, threads []threadNode, resolved bool) error {
+// not fit in the first page. Resolved threads are skipped: no caller
+// reads past their first comment.
+func (c *Client) fetchRemainingComments(ctx context.Context, threads []threadNode) error {
 	for i := range threads {
-		if threads[i].IsResolved != resolved {
+		if threads[i].IsResolved {
 			continue
 		}
 		comments := &threads[i].Comments

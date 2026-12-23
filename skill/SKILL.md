@@ -152,7 +152,7 @@ Act on the **first matching** condition — fix it, then re-run status:
 1. **Exit code 2** → auth / rate limit / not-found error. Fix credentials.
 2. **`checks.overall_status == "failure"`** → Fix CI. Log excerpts and annotations are inline.
 3. **`checks.overall_status == "pending"`** → Re-run the **same** `status --await-review` command. Do not switch to `--watch` while review comments may still appear.
-4. **`comments.unresolved_count > 0`** → Read each thread to its last comment, fix the code, push, then [answer it](#answer-review-threads). Never clear the count with `resolve --all`: it closes threads nobody answered.
+4. **`comments.unresolved_count > 0`** → Read each thread to its last comment, fix the code, push, then [answer it](#answer-review-threads). Never clear the count with `resolve --all`: it closes threads nobody answered. If the last comment is already your answer, do not reply again; when only such threads are left, stop and report that they wait on the reviewer.
 5. **`stale_reviews | length > 0`** → Dismiss only those stale blockers: `gh ghent dismiss --pr <N> --message "superseded by current HEAD"` (optionally `--bots-only`).
 6. **`review_monitor.phase == "timeout"` or `review_monitor.confidence == "low"`** → Treat result as provisional. If you just pushed fixes, re-run the **same** `status --await-review` command after the push settles.
 7. **`is_merge_ready == true` and `review_monitor.confidence != "low"`** → Merge / stop.
@@ -208,6 +208,7 @@ There is no need to check again. The number of comments in a thread makes no dif
 | 1 `not found` / `cannot reply` | no | Fix the id or `--pr`; if you cannot reply, stop |
 | 2 `unsubmitted (pending) review` | no | Stop and tell the user. The review may hold their drafts, so never submit or delete it unasked |
 | 2 `Rate limit exceeded. Resets at ...` | no | Run the same command after that time |
+| 2 `GitHub denied the request (403: ...)` | no | Stop: the token lacks a permission |
 | 2 `may have been posted` | unknown | Run the command in the message; reply again only if it is not there |
 | 4 `resolve failed` | yes | Run the `resolve` command above; never reply again |
 
