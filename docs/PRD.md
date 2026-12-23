@@ -474,7 +474,7 @@ checks:
 1. This is a **pipe-first command** — primarily designed for agent use. No TUI view.
 2. Fetches the thread to validate it exists and `viewerCanReply` is true
 3. Posts the reply via REST API (`POST .../comments/{comment_id}/replies`)
-4. The `comment_id` for the reply target is the last comment in the thread (threading semantics)
+4. The `comment_id` for the reply target is the thread's root comment, the only target GitHub documents as supported
 5. Outputs the created comment details (id, url, body) in `--format`
 
 **Pipe mode (non-TTY and TTY):**
@@ -514,7 +514,7 @@ gh ghent reply --pr 42 --thread PRRT_abc123 --body "Done" --format json
 - [ ] FR-REP-06: Markdown in body is preserved (not escaped)
 - [ ] FR-REP-07: Mutually exclusive: `--body` and `--body-file` cannot both be set
 
-**API note:** The REST API endpoint `POST /repos/{owner}/{repo}/pulls/{pull_number}/comments/{comment_id}/replies` is used rather than GraphQL because it's simpler for single-comment replies and doesn't require creating a review object. The `comment_id` is the numeric ID of the last comment in the thread (available from the GraphQL thread fetch as the `databaseId` field on comment nodes).
+**API note:** The REST API endpoint `POST /repos/{owner}/{repo}/pulls/{pull_number}/comments/{comment_id}/replies` is used rather than GraphQL because it's simpler for single-comment replies and doesn't require creating a review object. It also refuses while the viewer has a pending review, where the GraphQL mutation would add a hidden draft. The `comment_id` is the `fullDatabaseId` of the thread's root comment. The POST is never retried after a 5xx or a timeout, because the reply may already be saved.
 
 > **REST reply endpoint:** `docs/github-api-research.md` §8 (Review Comments)
 > **GraphQL viewerCanReply field:** `docs/github-api-research.md` §5 (Key Types)

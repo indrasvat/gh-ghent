@@ -149,6 +149,7 @@ Reply to a review thread. Designed for AI agent use.
 
 ```bash
 gh ghent reply --pr 42 --thread PRRT_abc123 --body "Fixed in latest commit"
+gh ghent reply --pr 42 --thread PRRT_abc123 --body "Fixed" --resolve
 gh ghent reply --pr 42 --thread PRRT_abc123 --body-file response.md
 echo "Acknowledged" | gh ghent reply --pr 42 --thread PRRT_abc123 --body-file -
 ```
@@ -156,11 +157,14 @@ echo "Acknowledged" | gh ghent reply --pr 42 --thread PRRT_abc123 --body-file -
 | Flag | Description |
 |------|-------------|
 | `--pr` | PR number, `BRANCH`, or `OWNER:BRANCH` (default: the open PR for the current branch) |
-| `--thread` | Thread ID to reply to (required) |
+| `--thread` | `threads[].id` from `gh ghent comments` (PRRT_..., required) |
 | `--body` | Reply body text (supports markdown) |
 | `--body-file` | Read reply body from file (`-` for stdin) |
+| `--resolve` | Resolve the thread after posting the reply |
 
-Exit codes: `0` = reply posted, `1` = thread not found, `2` = error.
+Exit codes: `0` = reply posted, `1` = thread not found or closed to you, `2` = error, `4` = reply posted but resolve failed.
+
+After a server error or a timeout ghent does not send the reply again, because it may already be there; the error gives a command that checks. GitHub also refuses replies while your account has an unsubmitted review on the PR.
 
 ### `gh ghent dismiss`
 
@@ -297,8 +301,8 @@ echo "$STATUS" | jq '.checks.checks[] | select(.conclusion=="failure") | {name, 
 # 3. Read unresolved review threads
 echo "$STATUS" | jq '.comments.threads[] | {id, path, line, body: .comments[0].body}'
 
-# 4. Fix code, then resolve + reply as needed
-gh ghent resolve --pr 42 --all --format json
+# 4. Fix code, push, then answer and resolve each thread
+gh ghent reply --pr 42 --thread PRRT_abc123 --body "Fixed in abc1234" --resolve --format json
 
 # 5. After pushing fixes, run the same command again
 STATUS=$(gh ghent status --pr 42 --await-review --logs --format json --no-tui)

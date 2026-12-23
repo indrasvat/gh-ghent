@@ -15,6 +15,10 @@
 
 ## GitHub API / go-gh
 
+- **2026-12-23 (#30):** GitHub's docs say replies to replies are not supported, but `POST .../comments/{id}/replies` with a reply's id returns 201 and files the new comment under the root. Target the root anyway: it is the documented contract.
+- **2026-12-23 (#30):** While the viewer has a pending review, REST refuses every reply (422 `user_id can only have one pending review per pull request`), and GraphQL `addPullRequestReviewThreadReply` succeeds but adds a hidden `PENDING` draft.
+- **2026-12-23 (#30):** Deleting a thread's root comment promotes the next comment to root. Comment ids passed 2^32 in 2026; `databaseId` still returns them, but it is deprecated for `fullDatabaseId` (a string in JSON), which every supported GHES version has.
+- **2026-12-23 (#30):** Never put `doWithRetry` around a POST that creates something. A 5xx can follow a successful write.
 - **2026-12-18 (task 040):** Commit statuses and check runs are separate API resources. A bot can publish review progress as a commit status even when every Actions check has passed.
 
 - **2026-02-23 (task 006):** go-gh REST `DoWithContext` expects JSON responses — use `RequestWithContext` for plain-text endpoints like job logs (`/actions/jobs/{id}/logs`)

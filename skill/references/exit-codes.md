@@ -10,7 +10,7 @@ gh-ghent uses structured exit codes so agents can branch logic without parsing o
 | `comments` | No unresolved threads | Has unresolved threads | Auth/rate-limit/not-found error | — |
 | `checks` | All checks pass | At least one failure | Auth/rate-limit/not-found error | Checks still pending |
 | `resolve` | All threads resolved successfully | Partial failure (some resolved) | Total failure (none resolved) | — |
-| `reply` | Reply posted successfully | Thread not found | Other error | — |
+| `reply` (and `4`: posted, but the resolve failed) | Reply posted | Not posted: thread not found, or cannot reply | Not posted, unless the message says it `may have been posted` | — |
 | `dismiss` | All stale blockers dismissed, no-op success, or dry-run success | Partial failure | Total failure | — |
 
 ## Exit Code 2
@@ -22,7 +22,7 @@ For `status`, `comments`, and `checks`, exit 2 is an infrastructure/access error
 
 | Error Type | Message Pattern |
 |------------|-----------------|
-| Authentication | `Not authenticated. Run 'gh auth login' first.` |
+| Authentication | `No GitHub token found. ...` or `GitHub rejected the token (401 Bad credentials). ...` |
 | Rate limit | `Rate limit exceeded. Resets at HH:MM.` |
 | Not found (repo) | `PR #N in owner/repo not found.` |
 | Not found (PR) | `PR #N in owner/repo not found.` |

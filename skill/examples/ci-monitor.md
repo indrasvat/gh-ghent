@@ -119,14 +119,14 @@ After fixing the code and pushing, monitor the new CI run:
 
 ```bash
 # Push your fix
-git add -A && git commit -m "fix: resolve CI failures" && git push
+git add path/to/fixed_file.go && git commit -m "fix: resolve CI failures" && git push
 
 # Wait a moment for CI to start
 sleep 10
 
 # Watch and get full report with failure diagnostics
 gh ghent status --pr 42 --watch --logs --format json --no-tui 2>/dev/null | \
-  jq '{merge_ready: .is_merge_ready, checks: .check_status, failures: [.checks.checks[] | select(.log_excerpt) | .name]}'
+  jq '{merge_ready: .is_merge_ready, checks: .checks.overall_status, failures: [.checks.checks[] | select(.log_excerpt) | .name]}'
 ```
 
 ## Step 8: Use --since for Only New Checks

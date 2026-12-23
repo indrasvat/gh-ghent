@@ -4,7 +4,7 @@ Step-by-step patterns for common PR monitoring tasks with gh-ghent.
 
 ## 1. Fix All Review Comments
 
-Read all unresolved threads, fix the code, and resolve each thread.
+Read all unresolved threads, fix the code, then answer and resolve each one.
 
 ```bash
 # Step 1: Get all unresolved threads
@@ -23,13 +23,8 @@ echo "$THREADS" | jq -r '.threads[] | "\(.path):\(.line) — \(.comments[0].body
 # Step 4: Fix each file (agent reads file, applies fix)
 # ... your code changes here ...
 
-# Step 5: Resolve all threads at once
-gh ghent resolve --pr 42 --all --format json --no-tui
-
-# Step 6: Reply to confirm the fix (optional)
-echo "$THREADS" | jq -r '.threads[].id' | while read THREAD_ID; do
-  gh ghent reply --pr 42 --thread "$THREAD_ID" --body "Fixed in latest commit."
-done
+# Step 5: Push, then answer and resolve each thread, saying what changed
+gh ghent reply --pr 42 --thread PRRT_abc123 --body 'Fixed in abc1234: the error is now returned.' --resolve --format json --no-tui
 ```
 
 ### Group by file for efficient batch fixing
@@ -159,7 +154,7 @@ gh ghent resolve --pr 42 --file "internal/api/*.go" --format json --no-tui
 gh ghent resolve --pr 42 --author "reviewer-login" --format json --no-tui
 
 # Combine filters (intersection: must match both)
-gh ghent resolve --pr 42 --file "*.go" --author "reviewer-login" --format json --no-tui
+gh ghent resolve --pr 42 --file "internal/api/*.go" --author "reviewer-login" --format json --no-tui
 
 # Unresolve a thread (reopen for discussion)
 gh ghent resolve --pr 42 --thread PRRT_abc123 --unresolve --format json --no-tui
@@ -182,6 +177,6 @@ esac
 ```
 
 Common errors:
-- **Exit 2 + "Not authenticated"** — run `gh auth login`
+- **Exit 2 + "No GitHub token found"** — set `GH_TOKEN`, or run `gh auth login`
 - **Exit 2 + "Rate limit exceeded"** — wait until reset time shown in message
 - **Exit 2 + "not found"** — check repo name and PR number
