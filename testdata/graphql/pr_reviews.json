@@ -7,7 +7,7 @@
           "nodes": [
             {
               "id": "PRR_review1",
-              "databaseId": 101,
+              "fullDatabaseId": "101",
               "author": { "login": "reviewer1", "__typename": "User" },
               "state": "APPROVED",
               "commit": { "oid": "def456" },
@@ -16,7 +16,7 @@
             },
             {
               "id": "PRR_review2",
-              "databaseId": 102,
+              "fullDatabaseId": "102",
               "author": { "login": "reviewer2", "__typename": "User" },
               "state": "CHANGES_REQUESTED",
               "commit": { "oid": "abc123" },
@@ -25,7 +25,7 @@
             },
             {
               "id": "PRR_review3",
-              "databaseId": 103,
+              "fullDatabaseId": "103",
               "author": { "login": "reviewer1", "__typename": "User" },
               "state": "COMMENTED",
               "commit": { "oid": "def456" },
@@ -34,7 +34,7 @@
             },
             {
               "id": "PRR_review4",
-              "databaseId": 104,
+              "fullDatabaseId": "104",
               "author": { "login": "reviewer3", "__typename": "Bot" },
               "state": "DISMISSED",
               "commit": { "oid": "abc123" },

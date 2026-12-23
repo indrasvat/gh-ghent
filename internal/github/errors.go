@@ -48,7 +48,7 @@ type RateLimitError struct {
 
 func (e *RateLimitError) Error() string {
 	if !e.ResetAt.IsZero() {
-		return fmt.Sprintf("rate limit exceeded, resets at %s", e.ResetAt.Format(time.Kitchen))
+		return fmt.Sprintf("rate limit exceeded, resets at %s", e.ResetAt.Format("3:04:05PM"))
 	}
 	return "rate limit exceeded"
 }

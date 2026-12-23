@@ -152,11 +152,10 @@ Act on the **first matching** condition — fix it, then re-run status:
 1. **Exit code 2** → auth / rate limit / not-found error. Fix credentials.
 2. **`checks.overall_status == "failure"`** → Fix CI. Log excerpts and annotations are inline.
 3. **`checks.overall_status == "pending"`** → Re-run the **same** `status --await-review` command. Do not switch to `--watch` while review comments may still appear.
-4. **`comments.unanswered_count > 0`** → Bot sweep (see below).
+4. **`comments.unresolved_count > 0`** → Read each thread to its last comment, fix the code, push, then [answer it](#answer-review-threads). Never clear the count with `resolve --all`: it closes threads nobody answered. If the last comment is already your answer, do not reply again; when only such threads are left, stop and report that they wait on the reviewer.
 5. **`stale_reviews | length > 0`** → Dismiss only those stale blockers: `gh ghent dismiss --pr <N> --message "superseded by current HEAD"` (optionally `--bots-only`).
-6. **`comments.unresolved_count > 0`** → `gh ghent resolve --pr <N> --all`
-7. **`review_monitor.phase == "timeout"` or `review_monitor.confidence == "low"`** → Treat result as provisional. If you just pushed fixes, re-run the **same** `status --await-review` command after the push settles.
-8. **`is_merge_ready == true` and `review_monitor.confidence != "low"`** → Merge / stop.
+6. **`review_monitor.phase == "timeout"` or `review_monitor.confidence == "low"`** → Treat result as provisional. If you just pushed fixes, re-run the **same** `status --await-review` command after the push settles.
+7. **`is_merge_ready == true` and `review_monitor.confidence != "low"`** → Merge / stop.
 
 ## Anti-Footgun Rule
 
@@ -170,16 +169,53 @@ When review comments may still arrive:
 
 Bare `--watch` is only for CI-only waiting when review state is irrelevant.
 
-## Bot Sweep (when `unanswered_count > 0`)
+## Answer Review Threads
 
-The `status` result already contains the full threads. Do not make a second
-`comments` call unless you need a narrower filtered view.
+**1. Find the open threads.** `status` already returned them in `comments.threads[]`. Otherwise:
 
-1. Read threads from `comments.threads[]` where `comments[0].is_bot == true`
-2. Fix code → push
-3. Per thread: `gh ghent reply --pr <N> --thread PRRT_... --body "Fixed" --resolve`
-4. Re-check with the **same** command: `gh ghent status --pr <N> --await-review --solo --logs --format json --no-tui`
-5. Repeat until `is_merge_ready == true` and `review_monitor.confidence != "low"`
+```bash
+gh ghent comments --pr <N> --format json --no-tui | jq '.threads[]? | {id, path, line, first: .comments[0].body, last_author: .comments[-1].author, last: .comments[-1].body, draft: .comments[-1].is_pending}'
+```
+
+`id` (`PRRT_...`) is what `--thread` takes, never a `PRRC_...` id, a number or a URL.
+`draft: true` means your last comment is unpublished, so it is not an answer yet.
+Without the pipe, `comments` exits 1 when threads are open; that is not an error unless stdout is empty.
+
+**2. Answer.** Pick one:
+
+```bash
+# Answer, keep the thread open
+gh ghent reply --pr <N> --thread PRRT_... --body 'Which timeout do you mean?' --format json --no-tui
+
+# Answer and resolve
+gh ghent reply --pr <N> --thread PRRT_... --body 'Fixed in abc1234.' --resolve --format json --no-tui
+
+# Same, for several lines or any quotes, backticks or $
+gh ghent reply --pr <N> --thread PRRT_... --resolve --format json --no-tui --body-file - <<'EOF'
+Fixed in abc1234: `parse()` now returns "not found".
+EOF
+
+# Resolve without a comment
+gh ghent resolve --pr <N> --thread PRRT_... --format json --no-tui
+```
+
+Exit 0 means posted. `url` is the reply; `resolved.is_resolved` appears with `--resolve`.
+There is no need to check again. The number of comments in a thread makes no difference.
+
+**3. If the reply fails**, do not just run it again:
+
+| Exit and message | Posted? | Do |
+|------------------|---------|----|
+| 1 `not found` / `cannot reply` | no | Fix the id or `--pr`; if you cannot reply, stop |
+| 2 `unsubmitted (pending) review` | no | Stop and tell the user. The review may hold their drafts, so never submit or delete it unasked |
+| 2 `Rate limit exceeded. Resets at ...` | no | Run the same command after that time |
+| 2 `GitHub denied the request (403: ...)` | no | Stop: the token lacks a permission |
+| 2 `may have been posted` | unknown | Run the command in the message (without `gh`: `gh-ghent comments`, but if the thread is not listed it is resolved: do not reply again, report it). Reply not there: reply again. There, and you used `--resolve`: run the `resolve` command above |
+| 1 `reply posted` | yes | Never reply again: only the printing failed |
+| 4 `resolve failed` | yes | Run the `resolve` command above; never reply again |
+
+After answering, run the `status --await-review` command again.
+More (resolved and outdated threads, drafts, ids from URLs): [Review Threads](references/review-threads.md).
 
 ## Solo Mode
 
@@ -208,10 +244,10 @@ Default for agents: start with `status`, not `comments` or `checks`.
 | `comments` | no unresolved | has unresolved | error | — | — |
 | `checks` | all pass | failure | error | pending | — |
 | `resolve` | all success | partial failure | total failure | — | — |
-| `reply` | posted | thread not found | error | — | reply ok, resolve failed |
+| `reply` | posted | not posted: no such thread, or cannot reply (unless it says `reply posted`) | not posted, or unclear (read the message) | — | posted, resolve failed |
 | `dismiss` | all dismissed / no-op / dry-run success | partial dismissal failure | total dismissal failure | — | — |
 
-Exit 2 = auth failure, rate limit, or resource not found.
+Otherwise exit 2 = auth failure, rate limit, or resource not found.
 
 ## Other Patterns
 
@@ -234,8 +270,9 @@ gh ghent dismiss --pr <N> --bots-only --message "superseded by current HEAD" --f
 
 ## References
 
+- [Review Threads](references/review-threads.md) — which command, which id, what to do when a reply fails
 - [Command Reference](references/command-reference.md) — all flags, full output schemas
 - [Agent Workflows](references/agent-workflows.md) — step-by-step patterns
 - [Exit Codes](references/exit-codes.md) — branching logic
-- [Review Cycle Example](examples/review-cycle.md) — read, fix, resolve, reply walkthrough
+- [Review Cycle Example](examples/review-cycle.md) — read, fix, answer and resolve walkthrough
 - [CI Monitor Example](examples/ci-monitor.md) — watch CI, extract errors, fix, re-check

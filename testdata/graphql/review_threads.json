@@ -19,7 +19,7 @@
                 "nodes": [
                   {
                     "id": "PRRC_comment1",
-                    "databaseId": 1001,
+                    "fullDatabaseId": "1001",
                     "body": "This should handle the nil case",
                     "author": { "login": "reviewer1" },
                     "path": "internal/api/graphql.go",
@@ -44,7 +44,7 @@
                 "nodes": [
                   {
                     "id": "PRRC_comment2",
-                    "databaseId": 1002,
+                    "fullDatabaseId": "1002",
                     "body": "Consider using a constant here",
                     "author": { "login": "reviewer2" },
                     "path": "internal/config/config.go",
@@ -69,7 +69,7 @@
                 "nodes": [
                   {
                     "id": "PRRC_comment3a",
-                    "databaseId": 1003,
+                    "fullDatabaseId": "1003",
                     "body": "Missing error check",
                     "author": { "login": "reviewer1" },
                     "path": "cmd/main.go",
@@ -79,7 +79,7 @@
                   },
                   {
                     "id": "PRRC_comment3b",
-                    "databaseId": 1004,
+                    "fullDatabaseId": "1004",
                     "body": "Good catch, will fix",
                     "author": { "login": "author1" },
                     "path": "cmd/main.go",

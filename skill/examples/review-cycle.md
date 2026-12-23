@@ -44,7 +44,7 @@ Key fields to extract:
 ```bash
 # Get file:line and first comment body for each thread
 gh ghent comments -R indrasvat/tbgs --pr 1 --format json --no-tui | \
-  jq -r '.threads[] | "Thread: \(.id)\n  File: \(.path):\(.line)\n  Comment: \(.comments[0].body[0:150])...\n"'
+  jq -r '.threads[]? | "Thread: \(.id)\n  File: \(.path):\(.line)\n  Comment: \(.comments[0].body[0:150])...\n"'
 ```
 
 Output:
@@ -62,7 +62,7 @@ Thread: PRRT_kwDOQQ76Ts5iIWqx
 
 ```bash
 # Save thread IDs for later resolve/reply
-THREAD_IDS=$(gh ghent comments -R indrasvat/tbgs --pr 1 --format json --no-tui | jq -r '.threads[].id')
+THREAD_IDS=$(gh ghent comments -R indrasvat/tbgs --pr 1 --format json --no-tui | jq -r '.threads[]?.id')
 echo "$THREAD_IDS"
 ```
 
@@ -76,56 +76,22 @@ PRRT_kwDOQQ76Ts5iIWqx
 Read each file at the indicated line, understand the reviewer's request,
 and apply the fix. The `diff_hunk` field provides code context.
 
-## Step 5: Preview Resolution (Dry Run)
-
-```bash
-gh ghent resolve -R indrasvat/tbgs --pr 1 --all --dry-run --format json --no-tui
-```
-
-Output:
-```json
-{
-  "results": [
-    {
-      "thread_id": "PRRT_kwDOQQ76Ts5iIWqn",
-      "path": "internal/tmux/client.go",
-      "line": 230,
-      "is_resolved": false,
-      "action": "would_resolve"
-    },
-    {
-      "thread_id": "PRRT_kwDOQQ76Ts5iIWqx",
-      "path": "internal/app/app.go",
-      "line": 88,
-      "is_resolved": false,
-      "action": "would_resolve"
-    }
-  ],
-  "success_count": 2,
-  "failure_count": 0,
-  "dry_run": true
-}
-```
-
-## Step 6: Resolve All Threads
-
-```bash
-gh ghent resolve -R indrasvat/tbgs --pr 1 --all --format json --no-tui
-```
-
-## Step 7: Reply to Confirm
+## Step 5: Push, Then Answer And Resolve Each Thread
 
 ```bash
 gh ghent reply -R indrasvat/tbgs --pr 1 \
-  --thread PRRT_kwDOQQ76Ts5iIWqn \
-  --body "Fixed: error propagation added to GetPanes session:window handling."
+  --thread PRRT_kwDOQQ76Ts5iIWqn --resolve --format json --no-tui \
+  --body 'Fixed: error propagation added to the session:window handling.'
 
 gh ghent reply -R indrasvat/tbgs --pr 1 \
-  --thread PRRT_kwDOQQ76Ts5iIWqx \
-  --body "Fixed: socket path now threaded through to tmux.NewClient()."
+  --thread PRRT_kwDOQQ76Ts5iIWqx --resolve --format json --no-tui \
+  --body 'Fixed: the configured socket path now reaches the tmux client.'
 ```
 
-## Step 8: Verify
+Exit 0 and `"is_resolved": true` in the output mean both steps worked. If one
+fails, see [When a reply fails](../references/review-threads.md#when-a-reply-fails).
+
+## Step 6: Verify
 
 ```bash
 gh ghent status -R indrasvat/tbgs --pr 1 --compact --format json --no-tui | \

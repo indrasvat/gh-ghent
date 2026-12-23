@@ -34,6 +34,7 @@ func (f *XMLFormatter) FormatComments(w io.Writer, result *domain.CommentsResult
 				ID:        c.ID,
 				Author:    c.Author,
 				IsBot:     c.IsBot,
+				IsPending: c.IsPending,
 				Body:      c.Body,
 				CreatedAt: formatXMLTime(c.CreatedAt),
 				URL:       c.URL,
@@ -77,6 +78,7 @@ func (f *XMLFormatter) FormatGroupedComments(w io.Writer, result *domain.Grouped
 					ID:        c.ID,
 					Author:    c.Author,
 					IsBot:     c.IsBot,
+					IsPending: c.IsPending,
 					Body:      c.Body,
 					CreatedAt: formatXMLTime(c.CreatedAt),
 					URL:       c.URL,
@@ -277,6 +279,7 @@ func (f *XMLFormatter) FormatStatus(w io.Writer, result *domain.StatusResult) er
 				ID:        c.ID,
 				Author:    c.Author,
 				IsBot:     c.IsBot,
+				IsPending: c.IsPending,
 				Body:      c.Body,
 				CreatedAt: formatXMLTime(c.CreatedAt),
 				URL:       c.URL,
@@ -531,6 +534,7 @@ type xmlComment struct {
 	ID        string `xml:"id,attr"`
 	Author    string `xml:"author,attr"`
 	IsBot     bool   `xml:"is_bot,attr"`
+	IsPending bool   `xml:"is_pending,attr,omitempty"`
 	CreatedAt string `xml:"created_at,attr"`
 	URL       string `xml:"url,attr"`
 	Body      string `xml:"body"`

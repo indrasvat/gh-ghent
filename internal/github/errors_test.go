@@ -30,7 +30,7 @@ func TestRateLimitErrorMessage(t *testing.T) {
 		{
 			name:    "with reset time",
 			resetAt: time.Date(2026, 2, 22, 15, 30, 0, 0, time.UTC),
-			want:    "rate limit exceeded, resets at 3:30PM",
+			want:    "rate limit exceeded, resets at 3:30:00PM",
 		},
 		{
 			name: "without reset time",

@@ -10,8 +10,8 @@
 | **Current Phase** | Phase 17: Merge readiness |
 | **Current Task** | [Task 040](tasks/040-trustworthy-readiness.md) IN PROGRESS (issue #26). |
 | **Blocker** | None |
-| **Last Action** | Added GitHub merge-state blockers, current-head review monitoring, and single-document JSON await output. |
-| **Last Updated** | 2026-12-18 |
+| **Last Action** | Replies target the root comment and are never sent twice (#30). |
+| **Last Updated** | 2026-12-23 |
 
 ## How to Resume
 
@@ -110,6 +110,12 @@
 (None currently)
 
 ## Session Log
+
+### 2026-12-23 (#30: replies go to the thread's root comment)
+- `reply` posts to the root comment, found by its missing `replyTo` in one query. GitHub accepts replies to replies today, so this restores the documented contract; it does not fix rejected replies.
+- The reply POST is no longer retried after a 5xx, which could post twice. Errors say whether the reply was posted and what to do next, including the pending-review refusal.
+- `comments` returns every comment of a thread (was the first 50) and marks unpublished drafts with `is_pending`. Ids come from `fullDatabaseId`. Rate-limit errors honour `Retry-After`.
+- The skill, `--help` and error text agree on answering threads; `resolve --all` is no longer the advice for open threads.
 
 ### 2026-11-13 (release hardening after v0.12.0)
 - Release workflow fails unless the published `checksums.txt` covers every binary (`scripts/verify-release-checksums.sh`). Backfilled `checksums.txt` onto v0.1.0–v0.11.0 from the published bytes.

@@ -7,10 +7,10 @@ gh-ghent uses structured exit codes so agents can branch logic without parsing o
 | Command | Exit 0 | Exit 1 | Exit 2 | Exit 3 |
 |---------|--------|--------|--------|--------|
 | `status` | PR is merge-ready | Not merge-ready | Auth/rate-limit/not-found error | — |
-| `comments` | No unresolved threads | Has unresolved threads | Auth/rate-limit/not-found error | — |
+| `comments` | No unresolved threads | Has unresolved threads, or another error (then stdout is empty) | Auth/rate-limit/not-found error | — |
 | `checks` | All checks pass | At least one failure | Auth/rate-limit/not-found error | Checks still pending |
 | `resolve` | All threads resolved successfully | Partial failure (some resolved) | Total failure (none resolved) | — |
-| `reply` | Reply posted successfully | Thread not found | Other error | — |
+| `reply` (and `4`: posted, but the resolve failed) | Reply posted | Not posted (thread not found, cannot reply, bad flags), unless the message says `reply posted` | Not posted, unless the message says it `may have been posted` | — |
 | `dismiss` | All stale blockers dismissed, no-op success, or dry-run success | Partial failure | Total failure | — |
 
 ## Exit Code 2
@@ -22,8 +22,8 @@ For `status`, `comments`, and `checks`, exit 2 is an infrastructure/access error
 
 | Error Type | Message Pattern |
 |------------|-----------------|
-| Authentication | `Not authenticated. Run 'gh auth login' first.` |
-| Rate limit | `Rate limit exceeded. Resets at HH:MM.` |
+| Authentication | `No GitHub token found. ...` or `GitHub rejected the token (401 Bad credentials). ...` |
+| Rate limit | `Rate limit exceeded. Resets at 8:12:45AM.` |
 | Not found (repo) | `PR #N in owner/repo not found.` |
 | Not found (PR) | `PR #N in owner/repo not found.` |
 
@@ -52,12 +52,12 @@ case $? in
 esac
 ```
 
-### Resolve-then-verify loop
+### Answer, then check none remain
 ```bash
-# Resolve all threads
-gh ghent resolve --pr 42 --all --format json --no-tui
+# Once per thread
+gh ghent reply --pr 42 --thread PRRT_... --body 'Fixed in abc1234.' --resolve --format json --no-tui
 
-# Verify none remain
+# Any left?
 if gh ghent comments --pr 42 --format json --no-tui > /dev/null 2>&1; then
   echo "All threads resolved"
 else

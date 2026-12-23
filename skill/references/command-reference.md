@@ -71,7 +71,7 @@ Show unresolved review threads for a pull request.
 ### Exit Codes
 
 - `0` — no unresolved threads
-- `1` — has unresolved threads
+- `1` — has unresolved threads, or another error (then stdout is empty)
 - `2` — error (auth, rate limit, not found)
 
 ### JSON Output Schema
@@ -140,7 +140,8 @@ Show unresolved review threads for a pull request.
 
 - `threads[].id` — thread node ID (PRRT_...) — needed for `resolve` and `reply`
 - `threads[].path` + `threads[].line` — file location to fix
-- `threads[].comments[0].body` — what the reviewer wants changed
+- `threads[].comments[0].body` — what the reviewer wants changed; `comments[-1].body` — the latest word
+- `threads[].comments[].is_pending` — present and `true` only for your own unsubmitted drafts; not counted as answers
 - `threads[].comments[0].diff_hunk` — code context around the comment
 - `unresolved_count` — quick check if there's work to do
 
@@ -233,7 +234,7 @@ Resolve or unresolve PR review threads.
 |------|------|-------------|
 | `--thread` | string | Thread ID to resolve (PRRT_... node ID) |
 | `--all` | bool | Resolve all unresolved threads |
-| `--file` | string | Resolve threads in files matching glob (e.g., `internal/api/*.go`) |
+| `--file` | string | Resolve threads in files matching glob (e.g., `internal/api/*.go`; `*` does not cross `/`) |
 | `--author` | string | Resolve threads started by a specific author |
 | `--dry-run` | bool | Show what would be resolved without executing |
 | `--unresolve` | bool | Unresolve instead of resolve |
@@ -281,7 +282,7 @@ Reply to a review thread. Designed primarily for AI agent use.
 
 | Flag | Type | Description |
 |------|------|-------------|
-| `--thread` | string | Thread ID to reply to (PRRT_... node ID, required) |
+| `--thread` | string | `threads[].id` from `comments` (PRRT_..., required) |
 | `--body` | string | Reply body text (supports markdown) |
 | `--body-file` | string | Read reply body from file (use `-` for stdin) |
 | `--resolve` | bool | Resolve the thread after posting the reply |
@@ -295,9 +296,11 @@ Reply to a review thread. Designed primarily for AI agent use.
 ### Exit Codes
 
 - `0` — reply posted (and resolved if `--resolve`)
-- `1` — thread not found
-- `2` — other error
-- `4` — reply posted but resolve failed (partial success)
+- `1` — not posted (thread not found on this PR, you cannot reply to it, bad flags), unless the message says `reply posted`
+- `2` — other error. Not posted, unless the message says it `may have been posted`
+- `4` — reply posted but resolve failed; `resolve_error` says why. Retry only the resolve
+
+What to do after each: [Review Threads](review-threads.md#when-a-reply-fails).
 
 ### JSON Output Schema
 
@@ -394,16 +397,6 @@ When `--dry-run` is set, `action` is `"would_dismiss"` and `dismissed` is `false
 ```
 
 `stale_reviews` is the safe input set for `gh ghent dismiss`.
-
-### Stdin Example
-
-```bash
-echo "Acknowledged. Fixed in abc123." | gh ghent reply --pr 42 --thread PRRT_abc --body-file -
-```
-
----
-
-## `gh ghent status`
 
 Combined PR status dashboard with merge-readiness assessment.
 

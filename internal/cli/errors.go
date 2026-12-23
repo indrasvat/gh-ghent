@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
 
@@ -42,7 +41,7 @@ func FormatError(err error) (string, int) {
 	var rlErr *github.RateLimitError
 	if errors.As(err, &rlErr) {
 		if !rlErr.ResetAt.IsZero() {
-			return fmt.Sprintf("Rate limit exceeded. Resets at %s.", rlErr.ResetAt.Format(time.Kitchen)), 2
+			return fmt.Sprintf("Rate limit exceeded. Resets at %s.", rlErr.ResetAt.Format("3:04:05PM")), 2
 		}
 		return "Rate limit exceeded. Try again later.", 2
 	}
