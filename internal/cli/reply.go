@@ -26,7 +26,8 @@ A reply leaves the thread open. Add --resolve to also resolve it. Resolved and
 outdated threads can be answered too; a reply does not reopen them.
 
 If it fails:
-  exit 1  not posted: thread not found, or you cannot reply to it
+  exit 1  not posted (thread not found, you cannot reply to it, bad flags),
+          unless the error says "reply posted"
   exit 2  not posted, unless the error says "may have been posted". Then run
           the command it gives, and reply again only if the reply is not there
   exit 4  posted, but not resolved: run "gh ghent resolve", do not reply again
@@ -101,7 +102,7 @@ or discard it.`,
 			}
 
 			if err := f.FormatReply(os.Stdout, result); err != nil {
-				return fmt.Errorf("format output: %w", err)
+				return fmt.Errorf("reply posted (%s), but its result could not be printed; do not reply again: %w", result.URL, err)
 			}
 
 			return nil

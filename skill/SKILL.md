@@ -174,11 +174,12 @@ Bare `--watch` is only for CI-only waiting when review state is irrelevant.
 **1. Find the open threads.** `status` already returned them in `comments.threads[]`. Otherwise:
 
 ```bash
-gh ghent comments --pr <N> --format json --no-tui | jq '.threads[] | {id, path, line, first: .comments[0].body, last: .comments[-1].body}'
+gh ghent comments --pr <N> --format json --no-tui | jq '.threads[] | {id, path, line, first: .comments[0].body, last_author: .comments[-1].author, last: .comments[-1].body, draft: .comments[-1].is_pending}'
 ```
 
 `id` (`PRRT_...`) is what `--thread` takes, never a `PRRC_...` id, a number or a URL.
-Without the pipe, `comments` exits 1 when threads are open; that is not an error.
+`draft: true` means your last comment is unpublished, so it is not an answer yet.
+Without the pipe, `comments` exits 1 when threads are open; that is not an error unless stdout is empty.
 
 **2. Answer.** Pick one:
 
@@ -209,7 +210,7 @@ There is no need to check again. The number of comments in a thread makes no dif
 | 2 `unsubmitted (pending) review` | no | Stop and tell the user. The review may hold their drafts, so never submit or delete it unasked |
 | 2 `Rate limit exceeded. Resets at ...` | no | Run the same command after that time |
 | 2 `GitHub denied the request (403: ...)` | no | Stop: the token lacks a permission |
-| 2 `may have been posted` | unknown | Run the command in the message; reply again only if it is not there |
+| 2 `may have been posted` | unknown | Run the command in the message (without `gh`: `gh-ghent comments`). Not there: reply again. There, and you used `--resolve`: run the `resolve` command above |
 | 4 `resolve failed` | yes | Run the `resolve` command above; never reply again |
 
 After answering, run the `status --await-review` command again.

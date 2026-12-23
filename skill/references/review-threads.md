@@ -57,7 +57,7 @@ started and has not submitted. It is often a person's draft from the browser, so
 retrying cannot help and discarding it deletes their comments. Show it and ask:
 
 ```bash
-gh api repos/OWNER/REPO/pulls/<N>/reviews --jq '.[] | select(.state == "PENDING") | {id, body}'
+gh api repos/OWNER/REPO/pulls/<N>/reviews --paginate --jq '.[] | select(.state == "PENDING") | {id, body}'
 ```
 
 Only after a clear yes, run one of these, then the reply again:

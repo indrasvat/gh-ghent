@@ -71,7 +71,7 @@ Show unresolved review threads for a pull request.
 ### Exit Codes
 
 - `0` — no unresolved threads
-- `1` — has unresolved threads
+- `1` — has unresolved threads, or another error (then stdout is empty)
 - `2` — error (auth, rate limit, not found)
 
 ### JSON Output Schema
@@ -296,7 +296,7 @@ Reply to a review thread. Designed primarily for AI agent use.
 ### Exit Codes
 
 - `0` — reply posted (and resolved if `--resolve`)
-- `1` — not posted: thread not found on this PR, or you cannot reply to it
+- `1` — not posted (thread not found on this PR, you cannot reply to it, bad flags), unless the message says `reply posted`
 - `2` — other error. Not posted, unless the message says it `may have been posted`
 - `4` — reply posted but resolve failed; `resolve_error` says why. Retry only the resolve
 

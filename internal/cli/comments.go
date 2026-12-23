@@ -27,7 +27,8 @@ threads[].id (PRRT_...) is what "reply --thread" and "resolve --thread" take.
 comments[] is the whole thread, oldest first. Resolved threads are left out.
 
 Exit codes: 0 = no unresolved threads, 1 = has unresolved threads (not an
-error), 2 = error.`,
+error), 2 = auth, rate limit or not found. Any other error also exits 1, with
+a message on stderr and nothing on stdout.`,
 		Example: `  # Interactive TUI
   gh ghent comments --pr 42
 
@@ -35,7 +36,7 @@ error), 2 = error.`,
   gh ghent comments --pr 42 --format json --no-tui
 
   # What to answer: thread ID, place, question and latest comment
-  gh ghent comments --pr 42 --format json --no-tui | jq '.threads[] | {id, path, line, first: .comments[0].body, last: .comments[-1].body}'
+  gh ghent comments --pr 42 --format json --no-tui | jq '.threads[] | {id, path, line, first: .comments[0].body, last_author: .comments[-1].author, last: .comments[-1].body, draft: .comments[-1].is_pending}'
 
   # Only bot-originated threads (for bot sweep workflow)
   gh ghent comments --pr 42 --bots-only --unanswered --format json
